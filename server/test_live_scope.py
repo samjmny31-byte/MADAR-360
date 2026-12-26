@@ -19,6 +19,7 @@ class Integration(unittest.TestCase):
     institutional.provision(cls.auth,pw['madar-admin'])
     rd=lambda n:json.loads(Path(n+'_DEMO.json').read_text())
     tasks=server.Academic(root/'data/review.sqlite3',rd('PILOT_GRANTS_R53B'),connected_grants=rd('CONNECTED_GRANTS_R53C'),attendance_grants=rd('ATTENDANCE_GRANTS_R55'),grade_grants=rd('GRADE_GRANTS_R55B'))
+    cls.tasks=tasks
     p=root/'tls/local-ca'
     cls.srv=server.make_secure_server(tasks,cls.auth,layout_admins=['madar-admin'],account_admins=['madar-admin'],ssl_context=tls_context(p/'cert.pem',p/'key.pem'))
     cls.addClassCleanup(cls.srv.server_close)
@@ -47,7 +48,7 @@ class Integration(unittest.TestCase):
     self.assertEqual(len(data['positions']),45)
     self.assertEqual(sum(not x['active'] for x in data['accounts']),41)
     self.assertEqual(len(self.get(self.dept)['sections']),1)
-    self.assertEqual(len(self.get(self.dean)['sections']),2)
+    self.assertEqual(len(self.get(self.dean)['sections']),12)
  def test_reports(self):
     for c in [self.dean,self.dept,self.admin]:
         self.assertIn('current',self.get(c,'/api/reports56y?period=month&anchor=2025-02-01'))
@@ -74,3 +75,21 @@ class Integration(unittest.TestCase):
     self.post(self.dept,dict(op='approve',id=aid,reason='ok'),base=route)
     event=next(x for x in self.get(self.student,route)['events'] if x['id']==i)
     self.assertEqual(len(event['attendance']),1)
+ def test_12_program_isolation(self):
+    from programs import DEPTS
+    for a,name in DEPTS.items():
+        view=self.tasks.academic(a)
+        self.assertEqual([c['program'] for c in view['courses']],[name])
+        self.assertEqual(len(view['sections']),1)
+        self.assertEqual([x['program'] for x in self.tasks.learning(a)['sections']],[name])
+ def test_load(self):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import perf_counter
+    def read_once(i):
+        start=perf_counter()
+        data=self.tasks.academic('BYC-A-010')
+        self.assertEqual(len(data['sections']),12)
+        return 1000*(perf_counter()-start)
+    with ThreadPoolExecutor(8) as pool:
+        times=sorted(pool.map(read_once,range(100)))
+    print('local academic 100 reads, 8 threads; median %.1f ms; p95 %.1f ms'%(times[49],times[94]))

@@ -34,9 +34,11 @@ def start():
         tasks = server.Academic(root/'data/review.sqlite3',read('PILOT_GRANTS_R53B'),
            connected_grants=read('CONNECTED_GRANTS_R53C'),attendance_grants=read('ATTENDANCE_GRANTS_R55'),
            grade_grants=read('GRADE_GRANTS_R55B'))
+        from programs import extend_catalog
+        migrated=extend_catalog(tasks)
         p=root/'tls/local-ca'
         with server.make_secure_server(tasks,auth,layout_admins=['madar-admin'],account_admins=['madar-admin'],ssl_context=tls_context(p/'cert.pem',p/'key.pem')) as inner:
-            if fresh:state.save()
+            if fresh or migrated:state.save()
             ctx=ssl.create_default_context(cafile=str(p/'ca.pem'))
             threading.Thread(target=inner.serve_forever,daemon=True).start()
             class Gateway(BaseHTTPRequestHandler):

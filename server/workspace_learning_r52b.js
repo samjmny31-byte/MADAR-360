@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state=null,token='',busy=false;const marks=['حاضر','غائب','بعذر'],department=a=>['BYC-A-031','BYC-A-022'].includes(a),status={draft:'مسودة',pending:'بانتظار الاعتماد',approved:'معتمدة',published:'منشورة تجريبيًا'};
+let state=null,token='',busy=false;const marks=['حاضر','غائب','بعذر'],department=a=>["BYC-A-031", "BYC-A-022", "BYC-A-027", "BYC-A-029", "BYC-A-033", "BYC-A-020", "BYC-A-021", "BYC-A-041", "BYC-A-023", "BYC-A-025", "BYC-A-035", "BYC-A-036"].includes(a),status={draft:'مسودة',pending:'بانتظار الاعتماد',approved:'معتمدة',published:'منشورة تجريبيًا'};
 const btn=(op,id,label)=>`<button type="button" data-op="${esc(op)}" data-id="${esc(id)}">${esc(label)}</button>`;
 const tag=s=>`<span class="status-tag">${esc(s)}</span>`;
 const row=(n,v)=>`<div class="rowline"><span>${esc(n)}</span><strong>${esc(v)}</strong></div>`;

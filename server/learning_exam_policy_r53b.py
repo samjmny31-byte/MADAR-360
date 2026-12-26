@@ -4,12 +4,12 @@ No official calendar, curriculum, proctor allocation or grading rule is asserted
 from scoped_tasks_r46 import Conflict, ASSIGNMENTS
 from scoped_forms_r47 import text
 DEAN='BYC-A-010'; CONTROL='BYC-A-018'
-DEPTS={'BYC-A-031':'التمريض','BYC-A-022':'الأمن السيبراني'}
+from programs import DEPTS
 MARKS=('حاضر','غائب','بعذر')
 A19={'exams':[],'corrections':[],'events':[]}
 L36={'activities':[],'submissions':[]}
 # These are candidate proctor identities for the synthetic exercise, not assignments of real duties.
-PROCTORS={ASSIGNMENTS[a]['person'] for a in DEPTS}
+PROCTORS={ASSIGNMENTS[a]['person'] for a in ('BYC-A-031','BYC-A-022')}
 
 def require(ok):
     if not ok:raise Conflict()

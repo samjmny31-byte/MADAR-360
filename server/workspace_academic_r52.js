@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), mk=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
 let data=null,csrf='',busy=false,pending=null;
-const roles={dean:'BYC-A-010',students:'BYC-A-013',enroll:'BYC-A-014',control:'BYC-A-018'},depts={'BYC-A-031':'التمريض','BYC-A-022':'الأمن السيبراني'};
+const roles={dean:'BYC-A-010',students:'BYC-A-013',enroll:'BYC-A-014',control:'BYC-A-018'},depts={"BYC-A-031": "التمريض", "BYC-A-022": "الأمن السيبراني", "BYC-A-027": "الصيدلة", "BYC-A-029": "الرعاية التنفسية", "BYC-A-033": "القبالة والتوليد", "BYC-A-020": "هندسة الطاقة المتجددة", "BYC-A-021": "هندسة الميكاترونكس", "BYC-A-041": "هندسة المركبات الكهربائية والهجينة", "BYC-A-023": "تقنية المعلومات", "BYC-A-025": "الجرافيكس والملتيميديا", "BYC-A-035": "نظم المعلومات المحاسبية", "BYC-A-036": "إدارة الأعمال الدولية"};
 const norm=v=>String(v).normalize('NFKC').replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').toLowerCase();
 const message=(txt,error=false)=>{$('#message').textContent=txt;$('#message').dataset.error=String(error);};
 const button=(txt,fn)=>{const b=mk('button',txt,'smallbutton');b.type='button';b.addEventListener('click',fn);return b;};

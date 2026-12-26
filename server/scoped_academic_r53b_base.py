@@ -11,7 +11,7 @@ from madar_local import dump, validate_store
 import linked_finance_r51c as L
 
 DEAN='BYC-A-010'; STUDENTS='BYC-A-013'; ENROLL='BYC-A-014'; CONTROL='BYC-A-018'
-DEPTS={'BYC-A-031':'التمريض','BYC-A-022':'الأمن السيبراني'}
+from programs import DEPTS
 ROLES={DEAN,STUDENTS,ENROLL,CONTROL,*DEPTS}
 TERM={'id':'PLT-TERM-52','name':'فصل اختبار اصطناعي R52','start':'2025-01-01','end':'2025-06-30','status':'open','r52Pilot':True}
 COURSES=[{'id':'PLT-CRS-'+str(i),'code':'PLT-R52-'+str(i),'name':'مقرر اصطناعي '+str(i),'program':program,'credits':3,'level':1,'term':TERM['id'],'pass':50,'prereq':'','r11':True,'r52Pilot':True} for i,program in enumerate(DEPTS.values(),1)]
