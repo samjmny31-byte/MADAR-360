@@ -55,7 +55,7 @@ def start():
                     if not self.path.startswith('/') or self.path.startswith('//') or self.headers.get('Transfer-Encoding'):
                         return self.send_error(400)
                     if not state.ready:return self.send_error(503)
-                body=None
+                    body=None
                     headers={'Cookie':self.headers.get('Cookie','')}
                     if self.command=='POST':
                         if self.headers.get_all('Origin')!=['https://'+host]:
@@ -74,7 +74,7 @@ def start():
                         c.request(self.command,self.path,body,headers)
                         r=c.getresponse()
                         data=r.read()
-                        if self.command=='POST':
+                        if self.command=="POST" and r.status<400:
                             try:state.save()
                             except Exception:
                                 print('Durability failure; writes suspended',flush=True)
