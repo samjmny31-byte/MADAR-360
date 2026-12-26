@@ -1,0 +1,110 @@
+<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>مدار 360 | مراجعة ما قبل الترحيل</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4efe5;color:#382f25;font:16px/1.65 Tajawal,Tahoma,sans-serif}
+main{max-width:1160px;margin:auto;padding:clamp(14px,3vw,32px)}
+header,article,.panel{border:1px solid #dfcaa6;border-radius:18px;padding:18px;background:#fffcf6;margin-bottom:12px}
+header{background:#513112;color:#fff;border-top:6px solid #efc77c}header small{color:#efc77c;font-weight:bold}
+h1{font-size:clamp(22px,4vw,30px);margin:8px 0}h2{font-size:18px;margin:0;color:#70471f}
+p{margin:5px 0}label,small{font-size:14px}button,select,input{background:white;color:#513112;font:inherit;border:1px solid #aa8d67;padding:8px 13px;border-radius:10px;min-height:46px;max-width:100%}
+input,select{width:100%;display:block}button{cursor:pointer;font-weight:bold}button[aria-pressed=true],#save{background:#805124;color:white}button:disabled{opacity:.45}button:hover{border-color:#513112}
+:focus-visible{outline:3px solid #986120;outline-offset:3px}.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+#stats{font-weight:bold;color:#70471f}#notice{color:#882f23;font-weight:bold}progress{width:100%;accent-color:#805124}
+.reason{color:#70471f;background:#fbf0da;border-radius:8px;padding:6px 12px;margin:10px 0}.panel{margin-top:12px}
+</style>
+<main><header><small>MADAR 360 &nbsp; / &nbsp; كلية بلقيس اليمن</small><h1>مراجعة ما قبل الترحيل</h1>
+<p>اربط كل تصحيح بمرجع داخلي. راجع صف الطالب في ورقة المستوى المعني من الكشف الموحد، حسب ترتيب النسخة الأصلية.</p>
+<p>الملف يعمل محليًا. احفظ عملك قبل الإغلاق، واحتفظ بملف المتابعة داخل الكلية. لا يغيّر هذا السجل بيانات النظام أو يفعل الحسابات.</p></header>
+<div class="panel"><nav class="line" id="tabs"></nav><p id="stats"></p><progress id="meter" aria-label="الصفوف الموثقة"></progress>
+<div class="grid"><label>بحث بالصف أو التخصص أو الرمز<input id="search" type="search"></label>
+<label>حالة المراجعة<select id="filter"><option value="">الكل</option><option value="0">لم يُراجع</option><option value="1">يحتاج استكمالًا</option><option value="2">موثق للمراجعة النهائية</option></select></label></div>
+<p>عند اختيار «موثق» يلزم إدخال رقم المرجع والتصحيح. لا تُدخل أسماء أو كلمات مرور. للفصل بين التكليفات يُرجع إلى قرار الإدارة.</p>
+<div class="line"><button id="save">حفظ ملف المتابعة</button><button id="open">استئناف من ملف</button><input type="file" id="file" accept=".json" style="display:none"><button id="apply">تحديث التصفية</button></div>
+<p role="alert" id="notice"></p></div>
+<div class="line"><button id="prev">السابق</button><span id="range"></span><button id="next">التالي</button></div>
+<section id="items" class="panel"></section></main>
+<script>
+const rows=@@DATA@@, stamp='@@STAMP@@';
+const $=id=>document.getElementById(id), types={students:'الطلاب',roles:'التكليفات',courses:'المقررات'};
+const db=new Map(rows.map(r=>[r[0],r]));
+const ascii=s=>s.trim().replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+function validate(notes){
+ if(!Array.isArray(notes)||notes.length>rows.length)throw Error('ملف غير صالح');
+ const ids=new Set(),numbers=new Set();
+ for(const item of notes){
+  if(!Array.isArray(item)||item.length!==4)throw Error('بنية غير صالحة');
+  const [id,state,ref,fix]=item;
+  if(!db.has(id)||ids.has(id)||!['0','1','2'].includes(state)||typeof ref!=='string'||typeof fix!=='string'||ref.length>90||fix.length>180)throw Error('سجل غير صالح');
+  ids.add(id);
+  const label=db.get(id)[2];
+  if(state!=='2')continue;
+  if(!ref.trim()||!fix.trim())throw Error(label+' — أكمل المرجع والتصحيح');
+  if(db.get(id)[1]==='students'){
+   const num=ascii(fix);
+   if(!/^20[0-9]{7}$/.test(num))throw Error(label+' — يلزم رقم أكاديمي من ٩ أرقام يبدأ بـ 20 حسب صيغة الجرد');
+   if(numbers.has(num))throw Error(label+' — الرقم مكرر، راجع المطابقة');
+   numbers.add(num)
+  }
+ }
+}
+let notes=new Map(),tab='students',offset=0,dirty=false;
+const node=(t,s)=>{const e=document.createElement(t);e.textContent=s;return e};
+function progress(){
+ const list=rows.filter(r=>r[1]===tab);
+ const complete=list.filter(r=>notes.get(r[0])?.[1]==='2').length;
+ $('meter').max=list.length;$('meter').value=complete;
+ $('stats').textContent='محدّد للتوثيق '+complete+' من '+list.length+' · '+(dirty?'تعديلات تحتاج حفظًا':'تُفحص المدخلات عند الحفظ');
+}
+function render(){
+ $('tabs').replaceChildren();
+ for(const [k,name] of Object.entries(types)){
+  const b=node('button',name+' · '+rows.filter(r=>r[1]===k).length);
+  b.setAttribute('aria-pressed',String(tab===k));b.onclick=()=>{tab=k;$('search').value=$('filter').value='';reset()};$('tabs').append(b)
+ }
+ progress();const q=ascii($('search').value).toLowerCase(),f=$('filter').value;
+ const found=rows.filter(r=>r[1]===tab&&(!f||(notes.get(r[0])?.[1]||'0')===f)&&r.slice(2).join(' ').toLowerCase().includes(q));
+ if(offset>=found.length)offset=0;
+ $('prev').disabled=!offset;$('next').disabled=offset+10>=found.length;
+ $('range').textContent=found.length?(offset+1)+' – '+Math.min(found.length,offset+10)+' من '+found.length:'لا يوجد تطابق';
+ $('items').replaceChildren();
+ for(const [id,k,desc,extra,reason] of found.slice(offset,offset+10)){
+  const a=node('article',''),why=node('p',reason);why.className='reason';
+  a.append(node('h2',desc),node('div',extra),why);
+  const box=node('div','');box.className='grid';
+  const s=$('filter').cloneNode(true);s.removeAttribute('id');s.options[0].remove();
+  const ref=node('input',''),fix=node('input','');ref.maxLength=90;fix.maxLength=180;
+  const v=notes.get(id)||[id,'0','',''];s.value=v[1];ref.value=v[2];fix.value=v[3];
+  for(const [name,e] of [['حالة الصف',s],['مرجع المستند أو القرار',ref],[k==='students'?'الرقم الأكاديمي المراجع':k==='roles'?'رمز الموظف والتكليف المقترح':'الرمز والساعات أو التصحيح',fix]]){
+   e.oninput=()=>{notes.set(id,[id,s.value,ref.value,fix.value]);dirty=true;progress()};
+   const l=node('label',name);l.append(e);box.append(l)
+  }
+  a.append(box);$('items').append(a)
+ }
+}
+function reset(){offset=0;render()}
+$('prev').onclick=()=>{offset-=10;render()};$('next').onclick=()=>{offset+=10;render()};
+$('search').oninput=$('filter').onchange=$('apply').onclick=reset;
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;e.target.value='';
+ try{
+  if(file.size>2000000)throw Error('حجم الملف غير صالح');
+  const d=JSON.parse(await file.text());
+  if(d.stamp!==stamp||d.version!==1)throw Error('الملف لا يتطابق مع نسخة المراجعة');
+  validate(d.notes);
+  if(notes.size&&!confirm('استبدال الملاحظات الحالية بالملف المحدد؟'))return;
+  notes=new Map(d.notes.map(n=>[n[0],n]));dirty=false;$('notice').textContent='استُعيد ملف المتابعة';reset()
+ }catch(ex){$('notice').textContent=ex instanceof SyntaxError?'تعذر قراءة الملف':ex.message}
+};
+$('save').onclick=()=>{
+ const data=[...notes.values()];
+ try{validate(data)}catch(e){$('notice').textContent=e.message;return}
+ const link=node('a','');link.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,stamp,notes:data})],{type:'application/json'}));
+ link.download='MADAR-review-'+Date.now()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+ dirty=false;progress();$('notice').textContent='تحقق من اكتمال تنزيل ملف المتابعة قبل الإغلاق.'
+};
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
+render()
+</script></html>
