@@ -92,7 +92,11 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
                 if user and layout.admin_allowed(user,account_admins):links.append(('/accounts56f','إدارة الحسابات'))
                 nav='<nav class="md-nav" aria-label="اختصارات النظام">'+''.join(f'<a href="{url}">{title}</a>' for url,title in links)+'</nav>'
                 body=re.sub(b'<body[^>]*>',lambda m:m.group()+nav.encode(),body,count=1)
+            from byc_palette import palette, theme_html
+            if kind.startswith('text/css') and isinstance(body,bytes):
+                body=palette(body.decode()).encode()
             if kind.startswith('text/html') and isinstance(body,bytes):
+                body=theme_html(body.decode()).encode()
                 style=b'<style id="madar-glass">'+(ROOT/'madar-glass.css').read_bytes()+b'</style>'
                 if b'</head>' in body:
                     body=body.replace(b'</head>',style+b'</head>',1)
