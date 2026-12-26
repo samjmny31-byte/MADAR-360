@@ -48,3 +48,6 @@
 - madar-release لمطابقة نقطة الرجوع وملفات النشر والتأكد من حالة الخادم.
 
 توجد التعليمات في .agents/skills. تم فحص بنية الملفين وتنفيذ إجراءات الفحص المتاحة، دون الادعاء بتفعيل تلقائي على جهاز Windows.
+
+### مراجعة Windows
+وُجدت ملفات using-superpowers وverification-before-completion وtest-driven-development وfind-skills وlast30days وأدوات مراجعة Plannotator. استُخدم مبدأ التحقق قبل إعلان الإنجاز. البحث في فهرس المهارات للاطلاع فقط، ولا يثبت اعتماد أي حزمة. لم يُعثر على Awesome Design MD في مجلدي المهارات المفحوصين.
