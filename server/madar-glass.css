@@ -1,0 +1,24 @@
+@media screen{
+:root{--md-ink:#382f25;--md-bronze:#805124;--md-leaf:#344f44;--md-line:#dfd6c6;--md-paper:#fffcf6;--md-bg:radial-gradient(ellipse at 93% 0,#edd7ae,transparent 55%),radial-gradient(ellipse at 0 94%,#c6d2c3,transparent 55%),#f4efe5}
+html body,body.r53-home{background:var(--md-bg);color:var(--md-ink);font-family:Tajawal,'Noto Sans Arabic',Tahoma,Arial,sans-serif}
+body :focus-visible{outline:3px solid #99601d;outline-offset:3px}
+body main :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select){border-color:#bbad97;border-radius:12px;max-width:100%;color:#362f26;background:#fffefa}
+body main :is(h1,h2){color:var(--md-ink);text-wrap:balance}
+body main :is(button.primary,button[type=submit],.calendar-days button.chosen),.md-nav a:hover{background:var(--md-leaf);color:white;border-color:transparent}
+body main button:disabled{opacity:.55;cursor:not-allowed}
+body main button:not(:disabled):hover{box-shadow:0 3px 12px #48361a22}
+body main :is(th,td){border-color:var(--md-line)}
+.md-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 4%;background:#fffcf6ed;border-bottom:1px solid var(--md-line)}
+.md-nav:empty{display:none}.md-nav a,.md-preview{font-weight:600;text-decoration:none;color:var(--md-leaf);border:1px solid #bfc8b9;background:#fffdf8;padding:9px 16px;border-radius:13px}
+body .md-login{width:min(100%,480px);padding:clamp(21px,5vw,38px);background:#fffcf6ed;box-shadow:0 20px 68px #47371921;border-radius:28px;border:1px solid white}
+.md-login .brand{display:flex;align-items:center;gap:16px;border-color:var(--md-line)}
+.md-login .brand b{font-size:25px;color:var(--md-leaf)}.md-login .ux-logo{width:62px;height:72px;background:none;box-shadow:none}
+.md-login .muted{color:#665c4d}.md-login h1{font-size:26px;margin:20px 0 4px}
+.md-login .warn{background:#f6ecd8;color:#674620;border-color:#b48244;padding:10px 14px;line-height:1.65;border-radius:10px}
+.md-login label{display:block;margin:14px 0 7px;font-weight:600}.md-login input{width:100%;padding:12px;font-size:16px}
+.md-login form button,.md-preview{width:100%;display:block;box-sizing:border-box;text-align:center;padding:13px;min-height:48px;font-size:16px;border-radius:14px}
+.md-login form button{margin-top:20px;background:var(--md-leaf);border:none;color:white;cursor:pointer}.md-login form button:hover{background:#243e34}
+.md-preview{margin-top:12px}.md-preview:hover{background:#eaf0e9}
+@media(max-width:680px){body main{min-width:0;padding:14px}main header{flex-wrap:wrap}body main h1{font-size:23px}body main :is(input,select,textarea){font-size:16px}body main :is(.scroll,.table-wrap){overflow:auto;max-width:100%}.md-nav{overflow:auto;flex-wrap:nowrap;white-space:nowrap}.md-nav a{flex:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+}

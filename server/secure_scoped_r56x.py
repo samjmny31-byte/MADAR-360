@@ -11,7 +11,8 @@ def page(*args,**kwargs):return _r54_brand(_legacy_page(*args,**kwargs))
 def login_page(*args,**kwargs):
     body=_r54_brand(_legacy_login(*args,**kwargs)).decode()
     body=body.replace('بوابة المراجعة المحلية المحمية','بوابة التجربة المحمية').replace('دخول آمن محليًا','تسجيل الدخول').replace('اسم الحساب المحلي','اسم الحساب')
-    return body.replace('</form>','</form><p><a href="https://samjmny31-byte.github.io/MADAR-360/">استعراض ٩ وحدات دون تسجيل</a></p>').encode()
+    body=body.replace('class="panel ', 'class="md-login panel ').replace('مدار 360 — R56X + Workflow','مدار 360')
+    return body.replace('</form>','</form><a class="md-preview" href="https://samjmny31-byte.github.io/MADAR-360/">استعراض ٩ وحدات دون تسجيل</a>').encode()
 from scoped_finance_r51c import ROLES
 from scoped_portal_r53b import DEPTS
 from connected_portals_r53c import PATTERNS
@@ -89,8 +90,14 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
                 if acad.permitted(user):links.append(('/academic57','التعويضات والنتائج'))
                 if user and cal.permitted(user):links.append(('/campus57b','التقويم والتحضير'))
                 if user and layout.admin_allowed(user,account_admins):links.append(('/accounts56f','إدارة الحسابات'))
-                nav='<nav style="padding:12px;background:#fff;text-align:center">'+' · '.join(f'<a href="{url}">{title}</a>' for url,title in links)+'</nav>'
+                nav='<nav class="md-nav" aria-label="اختصارات النظام">'+''.join(f'<a href="{url}">{title}</a>' for url,title in links)+'</nav>'
                 body=re.sub(b'<body[^>]*>',lambda m:m.group()+nav.encode(),body,count=1)
+            if kind.startswith('text/html') and isinstance(body,bytes):
+                style=b'<style id="madar-glass">'+(ROOT/'madar-glass.css').read_bytes()+b'</style>'
+                if b'</head>' in body:
+                    body=body.replace(b'</head>',style+b'</head>',1)
+                else:
+                    body=body.replace(b'</style>',b'</style>'+style,1) if b'</style>' in body else body.replace(b'</title>',b'</title>'+style,1)
             self.send_response(status)
             for k,v in [('Content-Type',kind),('Content-Length',str(len(body))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),('Referrer-Policy','same-origin'),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")]+list(extra):self.send_header(k,v)
             self.end_headers();self.wfile.write(body)
