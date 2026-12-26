@@ -6,9 +6,12 @@ from protection_r54 import install, audit_guard, lease, tls_context
 from protection_r54b import check_data_directory
 install()
 _legacy_page, _legacy_login = page, login_page
-def _r54_brand(data):return data.replace(b"R45-NEXT",b"R55B-NEXT").replace(b"</style>",b"body{grid-template-columns:minmax(0,1fr)}.panel{min-width:0;max-width:100%;justify-self:center}.scroll{max-width:100%;overflow:auto}</style>",1)
+def _r54_brand(data):return data.replace(b"R45-NEXT",b"R56X + Workflow").replace(b"</style>",b"body{grid-template-columns:minmax(0,1fr)}.panel{min-width:0;max-width:100%;justify-self:center}.scroll{max-width:100%;overflow:auto}</style>",1)
 def page(*args,**kwargs):return _r54_brand(_legacy_page(*args,**kwargs))
-def login_page(*args,**kwargs):return _r54_brand(_legacy_login(*args,**kwargs))
+def login_page(*args,**kwargs):
+    body=_r54_brand(_legacy_login(*args,**kwargs)).decode()
+    body=body.replace('بوابة المراجعة المحلية المحمية','بوابة التجربة المحمية').replace('دخول آمن محليًا','تسجيل الدخول').replace('اسم الحساب المحلي','اسم الحساب')
+    return body.replace('</form>','</form><p><a href="https://samjmny31-byte.github.io/MADAR-360/">استعراض ٩ وحدات دون تسجيل</a></p>').encode()
 from scoped_finance_r51c import ROLES
 from scoped_portal_r53b import DEPTS
 from connected_portals_r53c import PATTERNS
@@ -595,7 +598,7 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
             if self.path=='/api/workflow55h/action':
                 if s['role']!='operator' or not hmac.compare_digest(self.headers.get('X-Madar-Token',''),s['csrf']) or self.headers.get_content_type()!='application/json':return self.deny()
                 try:
-                    b=json.loads(self.read(16384));auth.log(s['user'],'workflow55h.action','attempt');r=workflow.change(tasks,s['assignment'],supervision_grants,b);auth.log(s['user'],'workflow55h.action','ok',r['id']);return self.send(200,r)
+                    b=json.loads(self.read(16384));auth.log(s['user'],'workflow55h.action','attempt');r=workflow.recurring(tasks,auth,s['assignment'],supervision_grants,b) if isinstance(b,dict) and b.get('op')=='repeat' else workflow.change(tasks,s['assignment'],supervision_grants,b);auth.log(s['user'],'workflow55h.action','ok',r['id']);return self.send(200,r)
                 except Forbidden:return self.deny()
                 except NotFound:return self.send(404,{'error':'Not found'})
                 except Conflict:return self.send(409,{'error':'Revision conflict'})

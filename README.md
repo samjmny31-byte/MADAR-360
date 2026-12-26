@@ -5,15 +5,19 @@
 ## الروابط
 
 - [الدخول إلى خادم R56X التجريبي](https://madar-360-byc.onrender.com/login) بحساب مخصص. البيانات مؤقتة وتُصفّر عند إعادة تشغيل الخدمة.
-- [معاينة ست وحدات بدون تسجيل](https://samjmny31-byte.github.io/MADAR-360/)
+- [معاينة تسع وحدات بدون تسجيل](https://samjmny31-byte.github.io/MADAR-360/)
 - [مصدر الخادم وتعليمات التشغيل](server/README.md)
 
 ## كيف أجرّب مدار؟
 
 1. اختر **Code → Download ZIP** ثم فك الضغط.
 2. افتح ملف **index.html** في متصفح حديث. لا تحتاج إلى حساب أو خادم محلي.
-3. اختر الحسابات أو التفويض أو نقل المسؤوليات أو العهد والأصول أو الرواتب أو القبول. استخدم بيانات وهمية فقط. عند تغيير القسم تبدأ المعاينة من جديد.
+3. اختر الحسابات أو التفويض أو نقل المسؤوليات أو العهد والأصول أو الرواتب أو القبول أو التقارير أو الأتمتة أو الأكاديميات. استخدم بيانات وهمية فقط. عند تغيير القسم تبدأ المعاينة من جديد.
 4. لتجربة المراجعة المالية، أنشئ كشفًا تجريبيًا، ثم بدّل الدور إلى المراجع لاعتماده، وبعدها تحقق مما يظهر للحسابات. لا تنفذ المعاينة أي عملية صرف.
+
+## التكليفات المتكررة
+
+تطوير مستقل على R56X. من مركز التكليف المؤسسي يمكن للمشرف المفوّض تحديد تكرار يومي أو أسبوعي وتاريخ نهاية. تُنشأ حتى 30 مهمة دفعة واحدة بفارق لا يتجاوز 90 يومًا. لا يُمنح التفويض تلقائيًا. لا يعيد إرسال الطلب نفسه إنشاء المهام. يعرض مرشح التأخير أول 200 نتيجة، وتستخدم المقارنة الحالة الحالية للمهام حسب موعد التسليم. معاينات R56Y وR56Z وR57A مستقلة ولا تستدعي قاعدة البيانات.
 
 ## ما الذي نُشر؟
 
@@ -29,7 +33,7 @@ python -m unittest discover -v
 
 ## English
 
-This is the main MADAR 360 repository. Download and extract the ZIP, then open **index.html** for six Arabic demos. Switching sections resets the demo. The Python admission checks run independently of the ERP server. Use synthetic data only.
+This is the main MADAR 360 repository. Download and extract the ZIP, then open **index.html** for nine Arabic demos. Switching sections resets the demo. The Python admission checks run independently of the ERP server. Use synthetic data only.
 
 ## License
 

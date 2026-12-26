@@ -58,3 +58,44 @@ def page(csrf):
     return (ROOT/'workflow_r55h.html').read_text(encoding='utf-8').replace('__CSRF__',escape(csrf,quote=True)).encode()
 def decorate(content):
     return content.replace(b'<div class="glass-bottom">', '<section class="glass-panel" style="margin:16px 0"><h2>مركز التكليف المؤسسي</h2><p>استلام الأعمال وتكليف الموظفين ومراجعة الإنجاز وفق التفويض الصريح.</p><a class="glass-action" href="/workflow55h">فتح مركز التكليف والمتابعة ←</a></section><div class="glass-bottom">'.encode(),1)
+
+def recurring(service,auth,a,grants,b):
+    """Schedule a bounded series in the existing work queue. Never infer grants."""
+    from datetime import date,timedelta
+    from transfer_r56v import eligible
+    from hashlib import sha256
+    if set(b)!={'op','id','assignee','unit','title','details','due','priority','every','end'}:
+        raise ValueError()
+    rid=b['id']
+    if not isinstance(rid,str) or str(uuid.UUID(rid))!=rid or b['op']!='repeat':raise ValueError()
+    t=b['assignee']
+    if t not in targets(a,grants):raise Forbidden()
+    if b['every'] not in ('daily','weekly') or b['unit'] not in UNITS or b['priority'] not in ('normal','high','urgent'):raise ValueError()
+    start=date.fromisoformat(iso_day(b['due']))
+    span=(date.fromisoformat(iso_day(b['end']))-start).days
+    step=1 if b['every']=='daily' else 7
+    if not 0<=span<=90 or span//step>=30:raise ValueError()
+    fields=dict(issuer=a,assignee=t,unit=b['unit'],priority=b['priority'],
+                title=string(b['title'],180),details=string(b['details'],2000))
+    signature=sha256(json.dumps(b,sort_keys=True).encode()).hexdigest()
+    with closing(auth.connect()) as ac,ac,closing(service.store.connect()) as c,c:
+        ac.execute('BEGIN IMMEDIATE')
+        if not eligible(ac,t) or not eligible(ac,a):raise Forbidden()
+        c.execute('BEGIN IMMEDIATE')
+        state,_,_=service._load(c)
+        rows=state.setdefault(KEY,[])
+        batches=state.setdefault('recurringBatchesV1',{})
+        if rid in batches:
+            if batches[rid]['issuer']!=a or batches[rid]['signature']!=signature:raise Conflict()
+            return {'id':rid,'count':batches[rid]['count']}
+        dates=[(start+timedelta(days=i)).isoformat() for i in range(0,span+1,step)]
+        if len(batches)>=500 or len(rows)+len(dates)>10000:raise Conflict()
+        at=now()
+        for day in dates:
+            rows.append(dict(fields,id=str(uuid.uuid4()),due=day,status='open',revision=1,created=at,
+                        history=[dict(actor=a,op='create',at=at,note='')]))
+        batches[rid]=dict(issuer=a,signature=signature,count=len(dates))
+        validate_store(MAIN,state)
+        c.execute('UPDATE stores SET value=? WHERE key=?',(dump(state),MAIN))
+        c.execute('UPDATE meta SET revision=revision+1 WHERE id=1')
+        return {'id':rid,'count':len(dates)}
