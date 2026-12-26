@@ -51,3 +51,6 @@
 
 ### مراجعة Windows
 وُجدت ملفات using-superpowers وverification-before-completion وtest-driven-development وfind-skills وlast30days وأدوات مراجعة Plannotator. استُخدم مبدأ التحقق قبل إعلان الإنجاز. البحث في فهرس المهارات للاطلاع فقط، ولا يثبت اعتماد أي حزمة. لم يُعثر على Awesome Design MD في مجلدي المهارات المفحوصين.
+
+### Awesome DESIGN.md
+أضيفت مهارة محلية في .agents/skills/awesome-design-md وفق بنية المراجعة المنشورة من VoltAgent بترخيص MIT. لم تُستورد حزم تنفيذية.
