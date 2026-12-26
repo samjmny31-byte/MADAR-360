@@ -21,7 +21,8 @@ import runtime_r56j as runtime
 import managed_runtime_r56n as managed
 import device_sessions_r56m as ds
 import devices_r56l as devices
-from scoped_grades_r55b import GradeCampus as Academic
+from campus_r57b import Campus as Academic
+import campus_r57b as cal, academic_r57 as acad, institutional as ins
 from grades_ui_r55b import grades_page
 from scoped_academic_r53b_base import CONTROL
 from attendance_ui_r55 import attendance_page
@@ -81,6 +82,15 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
         def setup(self):super().setup();self.connection.settimeout(20)
         def send(self,status,body,kind='application/json; charset=utf-8',extra=()):
             if isinstance(body,dict):body=dump(body).encode()
+            if status==200 and self.path in ('/dashboard','/portal','/connected') and kind.startswith('text/html'):
+                user=self.session()
+                links=[]
+                if user and user['role']=='operator':links.append(('/reports56y','التقارير'))
+                if acad.permitted(user):links.append(('/academic57','التعويضات والنتائج'))
+                if user and cal.permitted(user):links.append(('/campus57b','التقويم والتحضير'))
+                if user and layout.admin_allowed(user,account_admins):links.append(('/accounts56f','إدارة الحسابات'))
+                nav='<nav style="padding:12px;background:#fff;text-align:center">'+' · '.join(f'<a href="{url}">{title}</a>' for url,title in links)+'</nav>'
+                body=re.sub(b'<body[^>]*>',lambda m:m.group()+nav.encode(),body,count=1)
             self.send_response(status)
             for k,v in [('Content-Type',kind),('Content-Length',str(len(body))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),('Referrer-Policy','same-origin'),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")]+list(extra):self.send_header(k,v)
             self.end_headers();self.wfile.write(body)
@@ -145,6 +155,25 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
                 x=self.session(allow_unbound=True)
                 if x and x['role']=='operator':return self.send(200,(ROOT/self.path[1:]).read_bytes(),'text/css; charset=utf-8')
             s=self.session()
+            if entry in ('/reports56y','/api/reports56y','/academic57','/academic57.js','/api/academic57','/campus57b','/campus57b.js','/campus57b.css','/api/campus57b'):
+                if not s:return self.deny(401)
+                if not ssl_context:return self.deny()
+                try:
+                    if entry.endswith('reports56y'):
+                        data=ins.report(auth,tasks,s,supervision_grants,query)
+                        auth.log(s['user'],'institution.reports','ok')
+                        if entry.startswith('/api/'):return self.send(200,data)
+                        return self.send(200,ins.render(data),'text/html; charset=utf-8')
+                    module=acad if 'academic57' in entry else cal
+                    if not module.permitted(s):return self.deny()
+                    if entry.startswith('/api/'):
+                        data=module.read(auth,tasks,s)
+                        auth.log(s['user'],entry,'ok')
+                        return self.send(200,data)
+                    file=entry[1:]+('' if '.' in entry else '.html')
+                    return self.send(200,(ROOT/file).read_bytes(),{'.html':'text/html','.js':'application/javascript','.css':'text/css'}[Path(file).suffix]+'; charset=utf-8')
+                except Forbidden:return self.deny()
+                except (ValueError,KeyError,TypeError,Conflict):return self.send(409,{'error':'Invalid scope or data'})
             if not s and self.path in ('/','/login','/dashboard','/desktop/session'):
                 x=self.session(allow_unbound=True)
                 if x and ds.state(auth,x)[0]:return self.redirect('/device-session56m')
@@ -520,6 +549,16 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
                 except (ValueError,TypeError,KeyError,sqlite3.IntegrityError):return self.send(400,{'error':'Invalid device session request'})
             s=self.session()
             if not s:return self.deny(401)
+            if self.path in ('/api/academic57/action','/api/campus57b/action'):
+                module=acad if 'academic57' in self.path else cal
+                if not ssl_context or not module.permitted(s) or self.headers.get_content_type()!='application/json' or not hmac.compare_digest(self.headers.get('X-Madar-Token',''),s['csrf']):return self.deny()
+                try:
+                    result=module.change(auth,tasks,s,json.loads(self.read(65536)))
+                    auth.log(s['user'],self.path,'ok',result['id'])
+                    return self.send(200,result)
+                except Forbidden:return self.deny()
+                except Conflict:return self.send(409,{'error':'Conflict'})
+                except (ValueError,TypeError,KeyError):return self.send(400,{'error':'Invalid request'})
             if self.path=='/api/devices56l/action':
                 if not ssl_context or not layout.admin_allowed(s,account_admins) or not hmac.compare_digest(self.headers.get('X-Madar-Token',''),s['csrf']) or self.headers.get_content_type()!='application/json':return self.deny()
                 try:

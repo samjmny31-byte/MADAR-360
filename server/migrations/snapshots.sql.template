@@ -1,0 +1,18 @@
+create schema madar_private;
+revoke all on schema madar_private from public,anon,authenticated;
+create table madar_private.snapshots(ver bigint primary key, payload text not null, saved_at timestamptz not null default now());
+alter table madar_private.snapshots enable row level security;
+create function public.madar_state(token text, expected bigint default null, sealed text default null) returns jsonb language plpgsql security definer set search_path='' as $$
+declare v bigint;
+begin
+ if token is null or pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(token,'UTF8')),'hex') <> 'REPLACE_WITH_TOKEN_SHA256' then raise insufficient_privilege; end if;
+ perform pg_catalog.pg_advisory_xact_lock(99171);
+ select coalesce(max(ver),0) into v from madar_private.snapshots;
+ if sealed is null then return jsonb_build_object('version',v,'data',(select payload from madar_private.snapshots where ver=v));end if;
+ if expected is distinct from v or length(sealed) not between 60 and 16000000 then raise exception 'State conflict';end if;
+ insert into madar_private.snapshots(ver,payload) values(v+1,sealed);
+ delete from madar_private.snapshots where ver<=v-19;
+ return jsonb_build_object('version',v+1);
+end $$;
+revoke all on function public.madar_state(text,bigint,text) from public,authenticated;
+grant execute on function public.madar_state(text,bigint,text) to anon;

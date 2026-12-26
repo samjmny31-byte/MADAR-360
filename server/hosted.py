@@ -1,4 +1,4 @@
-"""Ephemeral demo on Render. No database imports or public registration."""
+"""Encrypted demo on Render. No database imports or public registration."""
 import os, json, ssl, threading, tempfile, re, http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,16 +17,26 @@ def start():
     passwords = {r+'-demo': os.environ.pop('TRIAL_'+r.upper()) for r in ROLES}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        initialize(root,passwords)
+        from vault_state import State
+        state=State(root)
+        fresh=not state.load()
+        if fresh:
+            initialize(root,passwords)
+        mutex=threading.Lock()
         passwords.clear()
         auth = server.PortalAuth(root/'data/auth.sqlite3')
+        if fresh:
+            from institutional import provision
+            provision(auth,os.environ.pop('TRIAL_ADMIN'))
+        if not auth.verify()[0]:raise RuntimeError('Invalid audit chain')
         def read(n):
             return json.loads(Path(n+'_DEMO.json').read_text(encoding='utf8'))
         tasks = server.Academic(root/'data/review.sqlite3',read('PILOT_GRANTS_R53B'),
            connected_grants=read('CONNECTED_GRANTS_R53C'),attendance_grants=read('ATTENDANCE_GRANTS_R55'),
            grade_grants=read('GRADE_GRANTS_R55B'))
         p=root/'tls/local-ca'
-        with server.make_secure_server(tasks,auth,ssl_context=tls_context(p/'cert.pem',p/'key.pem')) as inner:
+        with server.make_secure_server(tasks,auth,layout_admins=['madar-admin'],account_admins=['madar-admin'],ssl_context=tls_context(p/'cert.pem',p/'key.pem')) as inner:
+            if fresh:state.save()
             ctx=ssl.create_default_context(cafile=str(p/'ca.pem'))
             threading.Thread(target=inner.serve_forever,daemon=True).start()
             class Gateway(BaseHTTPRequestHandler):
@@ -36,7 +46,7 @@ def start():
                     self.connection.settimeout(15)
                 def forward(self):
                     if self.path=='/healthz' and self.command=='GET':
-                        self.send_response(200)
+                        self.send_response(200 if state.ready else 503)
                         self.end_headers()
                         self.wfile.write(b'madar-demo-ready')
                         return
@@ -44,7 +54,8 @@ def start():
                         return self.send_error(403)
                     if not self.path.startswith('/') or self.path.startswith('//') or self.headers.get('Transfer-Encoding'):
                         return self.send_error(400)
-                    body=None
+                    if not state.ready:return self.send_error(503)
+                body=None
                     headers={'Cookie':self.headers.get('Cookie','')}
                     if self.command=='POST':
                         if self.headers.get_all('Origin')!=['https://'+host]:
@@ -62,15 +73,23 @@ def start():
                     try:
                         c.request(self.command,self.path,body,headers)
                         r=c.getresponse()
+                        data=r.read()
+                        if self.command=='POST':
+                            try:state.save()
+                            except Exception:
+                                print('Durability failure; writes suspended',flush=True)
+                                return self.send_error(503)
                         self.send_response(r.status)
                         for k,v in r.getheaders():
                             if k.lower() not in ('server','date','connection','transfer-encoding'):
                                 self.send_header(k,v)
                         self.send_header('Strict-Transport-Security','max-age=86400')
                         self.end_headers()
-                        self.wfile.write(r.read())
+                        self.wfile.write(data)
                     finally:c.close()
-                do_GET=do_POST=forward
+                def process(self):
+                    with mutex:self.forward()
+                do_GET=do_POST=process
             with ThreadingHTTPServer(('0.0.0.0',int(os.environ['PORT'])),Gateway) as service:
                 print("MADAR trial ready",flush=True)
                 service.serve_forever()

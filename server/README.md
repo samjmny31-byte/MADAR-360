@@ -15,4 +15,8 @@ The local launcher creates a private trial directory in your home folder. On fir
 
 ## Hosted demo
 
-Render terminates HTTPS. Use hosted.py behind its managed HTTPS proxy only. The gateway requires the service hostname, checks POST origins and connects to a separate loopback TLS server with its own trial CA. The data is temporary. All sessions and changes are discarded at restart. The seven TRIAL_ environment variables must hold unique passwords. The managed account names end in -demo. No self-registration. Never use actual student or employee records.
+Single Render instance behind managed HTTPS. SQLite runs in a private temporary directory. Versioned encrypted snapshots of the auth and review databases persist in Supabase. Sessions and internal TLS certificates are regenerated. No production imports. Do not run multiple writers.
+
+For a new installation only, provision a dedicated database with the SQL template in migrations, replacing the placeholder with the SHA-256 hex digest of an independent high-entropy token. Configure STATE_HOST, STATE_PUBLIC, STATE_TOKEN and a separate 32-byte STATE_KEY in hex. Set STATE_BOOTSTRAP=yes only for an empty project, then disable it. Keep the encryption key in authorized secure storage separate from the database. Supply independent random TRIAL_ credentials for the seven roles in hosted.py and TRIAL_ADMIN. Initial passwords only apply to new databases. Unassigned positions are disabled by default.
+
+Backups retain the latest 20 successful snapshot writes. State conflicts or storage errors suspend writes. Verify the latest snapshot and deployment logs before recovery. Data is synthetic. No automatic production migration or institutional approvals.
