@@ -1,0 +1,1139 @@
+{
+ "people": [
+  {
+   "id": "BYC-P-001",
+   "name": "مستخدم تجريبي 001",
+   "legacyIndex": 0
+  },
+  {
+   "id": "BYC-P-002",
+   "name": "مستخدم تجريبي 002",
+   "legacyIndex": 1
+  },
+  {
+   "id": "BYC-P-003",
+   "name": "مستخدم تجريبي 003",
+   "legacyIndex": 2
+  },
+  {
+   "id": "BYC-P-004",
+   "name": "مستخدم تجريبي 004",
+   "legacyIndex": 3
+  },
+  {
+   "id": "BYC-P-005",
+   "name": "مستخدم تجريبي 005",
+   "legacyIndex": 4
+  },
+  {
+   "id": "BYC-P-019",
+   "name": "مستخدم تجريبي 019",
+   "legacyIndex": 5
+  },
+  {
+   "id": "BYC-P-014",
+   "name": "مستخدم تجريبي 014",
+   "legacyIndex": 6
+  },
+  {
+   "id": "BYC-P-018",
+   "name": "مستخدم تجريبي 018",
+   "legacyIndex": 7
+  },
+  {
+   "id": "BYC-P-020",
+   "name": "مستخدم تجريبي 020",
+   "legacyIndex": 8
+  },
+  {
+   "id": "BYC-P-021",
+   "name": "مستخدم تجريبي 021",
+   "legacyIndex": 9
+  },
+  {
+   "id": "BYC-P-006",
+   "name": "مستخدم تجريبي 006",
+   "legacyIndex": 10
+  },
+  {
+   "id": "BYC-P-008",
+   "name": "مستخدم تجريبي 008",
+   "legacyIndex": 11
+  },
+  {
+   "id": "BYC-P-010",
+   "name": "مستخدم تجريبي 010",
+   "legacyIndex": 12
+  },
+  {
+   "id": "BYC-P-011",
+   "name": "مستخدم تجريبي 011",
+   "legacyIndex": 13
+  },
+  {
+   "id": "BYC-P-012",
+   "name": "مستخدم تجريبي 012",
+   "legacyIndex": 14
+  },
+  {
+   "id": "BYC-P-013",
+   "name": "مستخدم تجريبي 013",
+   "legacyIndex": 15
+  },
+  {
+   "id": "BYC-P-007",
+   "name": "مستخدم تجريبي 007",
+   "legacyIndex": 16
+  },
+  {
+   "id": "BYC-P-009",
+   "name": "مستخدم تجريبي 009",
+   "legacyIndex": 17
+  },
+  {
+   "id": "BYC-P-015",
+   "name": "مستخدم تجريبي 015",
+   "legacyIndex": 18
+  },
+  {
+   "id": "BYC-P-016",
+   "name": "مستخدم تجريبي 016",
+   "legacyIndex": 19
+  },
+  {
+   "id": "BYC-P-017",
+   "name": "مستخدم تجريبي 017",
+   "legacyIndex": 20
+  },
+  {
+   "id": "BYC-P-022",
+   "name": "مستخدم تجريبي 022",
+   "legacyIndex": 21
+  },
+  {
+   "id": "BYC-P-023",
+   "name": "مستخدم تجريبي 023",
+   "legacyIndex": 22
+  }
+ ],
+ "units": [
+  {
+   "id": "ROOT",
+   "name": "كلية بلقيس اليمن",
+   "parent": null,
+   "modules": [],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "CHAIR",
+   "name": "رئيس مجلس الإدارة",
+   "parent": "ROOT",
+   "modules": [
+    "M013",
+    "M017",
+    "M019",
+    "M023"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "OFFICE",
+   "name": "مكتب رئيس مجلس الإدارة",
+   "parent": "CHAIR",
+   "modules": [],
+   "status": "دون مسؤول معين",
+   "note": ""
+  },
+  {
+   "id": "MKT",
+   "name": "التسويق والعلاقات العامة",
+   "parent": "CHAIR",
+   "modules": [
+    "M019",
+    "M021"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "QUALITY",
+   "name": "وحدة التطوير وضمان الجودة",
+   "parent": "CHAIR",
+   "modules": [
+    "M008",
+    "M017"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "IT",
+   "name": "تقنية المعلومات والتحول الرقمي",
+   "parent": "CHAIR",
+   "modules": [
+    "M024",
+    "M018"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "IT-SYSTEMS",
+   "name": "الأنظمة والتحول الرقمي",
+   "parent": "IT",
+   "modules": [
+    "M024"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "IT-SUPPORT",
+   "name": "الدعم الفني",
+   "parent": "IT",
+   "modules": [
+    "M018"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "IT-LABS",
+   "name": "تشغيل معامل الحاسوب",
+   "parent": "IT",
+   "modules": [
+    "M015"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "VICE",
+   "name": "نائب رئيس مجلس الإدارة",
+   "parent": "CHAIR",
+   "modules": [
+    "M005",
+    "M015",
+    "M016",
+    "M023"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "FIN",
+   "name": "الإدارة المالية",
+   "parent": "VICE",
+   "modules": [
+    "M005"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "ACCOUNTS",
+   "name": "الحسابات",
+   "parent": "FIN",
+   "modules": [
+    "M005"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "CASH",
+   "name": "الصندوق",
+   "parent": "FIN",
+   "modules": [
+    "M005"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "AUDIT",
+   "name": "وحدة الرقابة",
+   "parent": "VICE",
+   "modules": [],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "SUPPORT",
+   "name": "الخدمات المساندة",
+   "parent": "VICE",
+   "modules": [
+    "M015",
+    "M016",
+    "M018"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "FAC",
+   "name": "تشغيل المرافق والمخزن",
+   "parent": "SUPPORT",
+   "modules": [
+    "M015",
+    "M016"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "DEAN",
+   "name": "عمادة الكلية",
+   "parent": "CHAIR",
+   "modules": [
+    "M003",
+    "M013",
+    "M022"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "SECRETARY",
+   "name": "السكرتارية والمتابعة التنفيذية",
+   "parent": "DEAN",
+   "modules": [
+    "M007",
+    "M011",
+    "M013"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "TRAIN",
+   "name": "مركز عرش بلقيس للتدريب والتأهيل",
+   "parent": "DEAN",
+   "modules": [
+    "M009",
+    "training",
+    "lms"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "COUNCIL",
+   "name": "مجلس الكلية",
+   "parent": "DEAN",
+   "modules": [
+    "M013"
+   ],
+   "status": "تشكيل جزئي",
+   "note": ""
+  },
+  {
+   "id": "STUDENT",
+   "name": "نيابة العميد لشؤون الطلاب",
+   "parent": "DEAN",
+   "modules": [
+    "M001",
+    "M002",
+    "M020"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "STU-AFFAIRS",
+   "name": "شؤون الطلاب",
+   "parent": "STUDENT",
+   "modules": [
+    "M002"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "ADMISSION",
+   "name": "القبول والتسجيل والاستقبال",
+   "parent": "STUDENT",
+   "modules": [
+    "M001"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "RECEPTION",
+   "name": "الاستقبال والاتصال والتوثيق",
+   "parent": "ADMISSION",
+   "modules": [
+    "M001"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "REG",
+   "name": "القبول الأولي ومتابعة التسجيل",
+   "parent": "ADMISSION",
+   "modules": [
+    "M001"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "GRADS",
+   "name": "شؤون الخريجين والإرشاد",
+   "parent": "STUDENT",
+   "modules": [
+    "M020"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "EXAMS",
+   "name": "إدارة الكنترول",
+   "parent": "STUDENT",
+   "modules": [
+    "M004"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "ACTIVITIES",
+   "name": "الأنشطة الطلابية",
+   "parent": "STUDENT",
+   "modules": [
+    "M002"
+   ],
+   "status": "شاغر",
+   "note": ""
+  },
+  {
+   "id": "ENG",
+   "name": "نيابة العميد للشؤون الأكاديمية الهندسية",
+   "parent": "DEAN",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "RENEW",
+   "name": "هندسة تكنولوجيا الطاقة المتجددة",
+   "parent": "ENG",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "MECH",
+   "name": "هندسة الميكاترونكس",
+   "parent": "ENG",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "CYBER",
+   "name": "الأمن السيبراني",
+   "parent": "ENG",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "IT-ACA",
+   "name": "تقنية المعلومات الأكاديمية",
+   "parent": "ENG",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "ENG-LABS",
+   "name": "المعامل الهندسية",
+   "parent": "ENG",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "EV",
+   "name": "هندسة السيارات الكهربائية والهجينة",
+   "parent": "ENG",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "GRAPHICS",
+   "name": "الجرافيكس والملتيميديا",
+   "parent": "ENG",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "HEALTH",
+   "name": "نيابة العميد للشؤون الأكاديمية الصحية",
+   "parent": "DEAN",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "PHARM",
+   "name": "قسم الصيدلة",
+   "parent": "HEALTH",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "PHARM-LAB",
+   "name": "معمل الصيدلة",
+   "parent": "PHARM",
+   "modules": [
+    "M003",
+    "M015"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "RESP",
+   "name": "قسم الرعاية التنفسية",
+   "parent": "HEALTH",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "RESP-LAB",
+   "name": "معمل الرعاية التنفسية",
+   "parent": "RESP",
+   "modules": [
+    "M003",
+    "M015"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "NURS",
+   "name": "قسم التمريض",
+   "parent": "HEALTH",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "NURS-LAB",
+   "name": "معمل التمريض",
+   "parent": "NURS",
+   "modules": [
+    "M003",
+    "M015"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "MID",
+   "name": "قسم القبالة والتوليد",
+   "parent": "HEALTH",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "MID-LAB",
+   "name": "معمل القبالة والتوليد",
+   "parent": "MID",
+   "modules": [
+    "M003",
+    "M015"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "BUS",
+   "name": "الشؤون الأكاديمية الإدارية والإنسانية",
+   "parent": "DEAN",
+   "modules": [
+    "M003"
+   ],
+   "status": "قيادة غير محددة",
+   "note": ""
+  },
+  {
+   "id": "AIS",
+   "name": "نظم المعلومات المحاسبية",
+   "parent": "BUS",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "IBA",
+   "name": "إدارة الأعمال الدولية",
+   "parent": "BUS",
+   "modules": [
+    "M003"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "ACA-SYS",
+   "name": "النظام الأكاديمي",
+   "parent": "STUDENT",
+   "modules": [
+    "M002"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "LEGAL",
+   "name": "الشؤون القانونية",
+   "parent": "CHAIR",
+   "modules": [],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "PLAN",
+   "name": "التخطيط والإحصاء",
+   "parent": "DEAN",
+   "modules": [
+    "M023"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "ADMIN-VICE",
+   "name": "نائب العميد للشؤون المالية والإدارية",
+   "parent": "DEAN",
+   "modules": [
+    "M016"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "HR",
+   "name": "الموارد البشرية",
+   "parent": "CHAIR",
+   "modules": [
+    "M006",
+    "M010"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "BUY",
+   "name": "المشتريات والمخازن",
+   "parent": "ADMIN-VICE",
+   "modules": [
+    "M016"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "PAYROLL",
+   "name": "المستحقات والرواتب",
+   "parent": "FIN",
+   "modules": [
+    "M005"
+   ],
+   "status": "قائم",
+   "note": ""
+  },
+  {
+   "id": "MAINT",
+   "name": "التجهيزات والصيانة",
+   "parent": "SUPPORT",
+   "modules": [
+    "M015"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "SECURITY",
+   "name": "أمن الكلية",
+   "parent": "SUPPORT",
+   "modules": [
+    "M018"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "LIB",
+   "name": "المكتبة",
+   "parent": "DEAN",
+   "modules": [
+    "M014"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "RESEARCH",
+   "name": "البحوث والدراسات العليا",
+   "parent": "DEAN",
+   "modules": [],
+   "status": "معتمد تنظيميًا — مشروط بالترخيص",
+   "note": ""
+  },
+  {
+   "id": "ACDEV",
+   "name": "التطوير الأكاديمي",
+   "parent": "DEAN",
+   "modules": [
+    "M003",
+    "M017"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "ARCHIVE",
+   "name": "الوثائق والأرشيف المؤسسي",
+   "parent": "DEAN",
+   "modules": [
+    "M011"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "STUARCH",
+   "name": "الأرشيف الطلابي",
+   "parent": "STUDENT",
+   "modules": [
+    "M011"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "FIELD",
+   "name": "التدريب الميداني والامتياز",
+   "parent": "DEAN",
+   "modules": [
+    "M003"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  },
+  {
+   "id": "COMMUNITY",
+   "name": "خدمة المجتمع",
+   "parent": "TRAIN",
+   "modules": [
+    "training"
+   ],
+   "status": "معتمد تنظيميًا — دون شاغل محدد",
+   "note": ""
+  }
+ ],
+ "assignments": [
+  {
+   "id": "BYC-A-001",
+   "person": "BYC-P-001",
+   "unit": "CHAIR",
+   "title": "رئيس مجلس إدارة الكلية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-002",
+   "person": "BYC-P-007",
+   "unit": "MKT",
+   "title": "مدير التسويق والعلاقات العامة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-003",
+   "person": "BYC-P-004",
+   "unit": "QUALITY",
+   "title": "مسؤول وحدة التطوير وضمان الجودة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-004",
+   "person": "BYC-P-002",
+   "unit": "VICE",
+   "title": "نائب رئيس مجلس الإدارة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-005",
+   "person": "BYC-P-010",
+   "unit": "ACCOUNTS",
+   "title": "مسؤول الحسابات",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-006",
+   "person": "BYC-P-011",
+   "unit": "CASH",
+   "title": "مسؤولة الصندوق",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-007",
+   "person": "BYC-P-012",
+   "unit": "SUPPORT",
+   "title": "مدير الخدمات المساندة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-008",
+   "person": "BYC-P-013",
+   "unit": "FAC",
+   "title": "مساعد تشغيل المرافق والمخزن",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-009",
+   "person": "BYC-P-008",
+   "unit": "AUDIT",
+   "title": "مسؤولة وحدة الرقابة",
+   "mode": "قراءة فقط",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-010",
+   "person": "BYC-P-003",
+   "unit": "DEAN",
+   "title": "عميد الكلية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-011",
+   "person": "BYC-P-006",
+   "unit": "SECRETARY",
+   "title": "السكرتارية والمتابعة التنفيذية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-012",
+   "person": "BYC-P-007",
+   "unit": "TRAIN",
+   "title": "مدير مركز التعليم المستمر",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-013",
+   "person": "BYC-P-005",
+   "unit": "STUDENT",
+   "title": "نائب العميد لشؤون الطلاب",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-014",
+   "person": "BYC-P-009",
+   "unit": "STU-AFFAIRS",
+   "title": "مختصة شؤون الطلاب",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-015",
+   "person": "BYC-P-022",
+   "unit": "RECEPTION",
+   "title": "موظفة استقبال واتصال وتوثيق",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-016",
+   "person": "BYC-P-023",
+   "unit": "REG",
+   "title": "موظفة استقبال وقبول أولي ومتابعة التسجيل",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-017",
+   "person": "BYC-P-005",
+   "unit": "GRADS",
+   "title": "مسؤولة شؤون الخريجين والإرشاد",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-018",
+   "person": "BYC-P-015",
+   "unit": "EXAMS",
+   "title": "مسؤولة الكنترول",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-019",
+   "person": "BYC-P-004",
+   "unit": "ENG",
+   "title": "نائب العميد للشؤون الأكاديمية الهندسية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-020",
+   "person": "BYC-P-014",
+   "unit": "RENEW",
+   "title": "مختصة قسم هندسة تكنولوجيا الطاقة المتجددة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-021",
+   "person": "BYC-P-014",
+   "unit": "MECH",
+   "title": "مختصة قسم هندسة الميكاترونكس",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-022",
+   "person": "BYC-P-014",
+   "unit": "CYBER",
+   "title": "مختصة قسم الأمن السيبراني",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-023",
+   "person": "BYC-P-014",
+   "unit": "IT-ACA",
+   "title": "مختصة قسم تقنية المعلومات الأكاديمية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-024",
+   "person": "BYC-P-014",
+   "unit": "ENG-LABS",
+   "title": "أمينة المعامل الهندسية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-025",
+   "person": "BYC-P-021",
+   "unit": "GRAPHICS",
+   "title": "مختصة قسم الجرافيكس والملتيميديا",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-026",
+   "person": "BYC-P-019",
+   "unit": "HEALTH",
+   "title": "نائب العميد للشؤون الأكاديمية الصحية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-027",
+   "person": "BYC-P-016",
+   "unit": "PHARM",
+   "title": "مسؤولة قسم الصيدلة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-028",
+   "person": "BYC-P-016",
+   "unit": "PHARM-LAB",
+   "title": "أمينة معمل الصيدلة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-029",
+   "person": "BYC-P-017",
+   "unit": "RESP",
+   "title": "مسؤولة قسم الرعاية التنفسية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-030",
+   "person": "BYC-P-017",
+   "unit": "RESP-LAB",
+   "title": "أمينة معمل الرعاية التنفسية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-031",
+   "person": "BYC-P-018",
+   "unit": "NURS",
+   "title": "مختصة قسم التمريض",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-032",
+   "person": "BYC-P-018",
+   "unit": "NURS-LAB",
+   "title": "أمينة معمل التمريض",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-033",
+   "person": "BYC-P-018",
+   "unit": "MID",
+   "title": "مختصة قسم القبالة والتوليد",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-034",
+   "person": "BYC-P-018",
+   "unit": "MID-LAB",
+   "title": "أمينة معمل القبالة والتوليد",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-035",
+   "person": "BYC-P-020",
+   "unit": "AIS",
+   "title": "مختص قسم نظم المعلومات المحاسبية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-036",
+   "person": "BYC-P-020",
+   "unit": "IBA",
+   "title": "مختص قسم إدارة الأعمال الدولية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-037",
+   "person": "BYC-P-007",
+   "unit": "IT-SYSTEMS",
+   "title": "مسؤول الأنظمة والتحول الرقمي",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-038",
+   "person": "BYC-P-013",
+   "unit": "IT-SUPPORT",
+   "title": "مسؤول الدعم الفني",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-039",
+   "person": "BYC-P-013",
+   "unit": "IT-LABS",
+   "title": "مسؤول تشغيل معامل الحاسوب",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-040",
+   "person": "BYC-P-015",
+   "unit": "ACA-SYS",
+   "title": "مسؤولة النظام الأكاديمي",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-041",
+   "person": "BYC-P-014",
+   "unit": "EV",
+   "title": "مختصة قسم هندسة السيارات الكهربائية والهجينة",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-042",
+   "person": "BYC-P-010",
+   "unit": "ADMIN-VICE",
+   "title": "نائب العميد للشؤون المالية والإدارية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-043",
+   "person": "BYC-P-012",
+   "unit": "BUY",
+   "title": "مسؤول المشتريات والمخازن",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-044",
+   "person": "BYC-P-001",
+   "unit": "HR",
+   "title": "مسؤول الموارد البشرية",
+   "mode": "معاينة نطاق",
+   "note": ""
+  },
+  {
+   "id": "BYC-A-045",
+   "person": "BYC-P-010",
+   "unit": "PAYROLL",
+   "title": "مسؤول المستحقات والرواتب",
+   "mode": "معاينة نطاق",
+   "note": ""
+  }
+ ]
+}

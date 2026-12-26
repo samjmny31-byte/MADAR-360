@@ -1,0 +1,64 @@
+﻿id,name,parent,status,enabled
+CHAIR,رئيس مجلس الإدارة,ROOT,قائم,True
+OFFICE,مكتب رئيس مجلس الإدارة,CHAIR,دون مسؤول معين,True
+MKT,التسويق والعلاقات العامة,CHAIR,قائم,True
+QUALITY,وحدة التطوير وضمان الجودة,CHAIR,قائم,True
+IT,تقنية المعلومات والتحول الرقمي,CHAIR,قائم,True
+IT-SYSTEMS,الأنظمة والتحول الرقمي,IT,قائم,True
+IT-SUPPORT,الدعم الفني,IT,قائم,True
+IT-LABS,تشغيل معامل الحاسوب,IT,قائم,True
+VICE,نائب رئيس مجلس الإدارة,CHAIR,قائم,True
+FIN,الإدارة المالية,VICE,قائم,True
+ACCOUNTS,الحسابات,FIN,قائم,True
+CASH,الصندوق,FIN,قائم,True
+AUDIT,وحدة الرقابة,VICE,قائم,True
+SUPPORT,الخدمات المساندة,VICE,قائم,True
+FAC,تشغيل المرافق والمخزن,SUPPORT,قائم,True
+DEAN,عمادة الكلية,CHAIR,قائم,True
+SECRETARY,السكرتارية والمتابعة التنفيذية,DEAN,قائم,True
+TRAIN,مركز عرش بلقيس للتدريب والتأهيل,DEAN,قائم,True
+COUNCIL,مجلس الكلية,DEAN,تشكيل جزئي,True
+STUDENT,نيابة العميد لشؤون الطلاب,DEAN,قائم,True
+STU-AFFAIRS,شؤون الطلاب,STUDENT,قائم,True
+ADMISSION,القبول والتسجيل والاستقبال,STUDENT,قائم,True
+RECEPTION,الاستقبال والاتصال والتوثيق,ADMISSION,قائم,True
+REG,القبول الأولي ومتابعة التسجيل,ADMISSION,قائم,True
+GRADS,شؤون الخريجين والإرشاد,STUDENT,قائم,True
+EXAMS,إدارة الكنترول,STUDENT,قائم,True
+ACTIVITIES,الأنشطة الطلابية,STUDENT,شاغر,True
+ENG,نيابة العميد للشؤون الأكاديمية الهندسية,DEAN,قائم,True
+RENEW,هندسة تكنولوجيا الطاقة المتجددة,ENG,قائم,True
+MECH,هندسة الميكاترونكس,ENG,قائم,True
+CYBER,الأمن السيبراني,ENG,قائم,True
+IT-ACA,تقنية المعلومات الأكاديمية,ENG,قائم,True
+ENG-LABS,المعامل الهندسية,ENG,قائم,True
+EV,هندسة السيارات الكهربائية والهجينة,ENG,قائم,True
+GRAPHICS,الجرافيكس والملتيميديا,ENG,قائم,True
+HEALTH,نيابة العميد للشؤون الأكاديمية الصحية,DEAN,قائم,True
+PHARM,قسم الصيدلة,HEALTH,قائم,True
+PHARM-LAB,معمل الصيدلة,PHARM,قائم,True
+RESP,قسم الرعاية التنفسية,HEALTH,قائم,True
+RESP-LAB,معمل الرعاية التنفسية,RESP,قائم,True
+NURS,قسم التمريض,HEALTH,قائم,True
+NURS-LAB,معمل التمريض,NURS,قائم,True
+MID,قسم القبالة والتوليد,HEALTH,قائم,True
+MID-LAB,معمل القبالة والتوليد,MID,قائم,True
+BUS,الشؤون الأكاديمية الإدارية والإنسانية,DEAN,قيادة غير محددة,True
+AIS,نظم المعلومات المحاسبية,BUS,قائم,True
+IBA,إدارة الأعمال الدولية,BUS,قائم,True
+ACA-SYS,النظام الأكاديمي,STUDENT,قائم,True
+LEGAL,الشؤون القانونية,CHAIR,معتمد تنظيميًا — دون شاغل محدد,True
+PLAN,التخطيط والإحصاء,DEAN,معتمد تنظيميًا — دون شاغل محدد,True
+ADMIN-VICE,نائب العميد للشؤون المالية والإدارية,DEAN,قائم,True
+HR,الموارد البشرية,CHAIR,قائم,True
+BUY,المشتريات والمخازن,ADMIN-VICE,قائم,True
+PAYROLL,المستحقات والرواتب,FIN,قائم,True
+MAINT,التجهيزات والصيانة,SUPPORT,معتمد تنظيميًا — دون شاغل محدد,True
+SECURITY,أمن الكلية,SUPPORT,معتمد تنظيميًا — دون شاغل محدد,True
+LIB,المكتبة,DEAN,معتمد تنظيميًا — دون شاغل محدد,True
+RESEARCH,البحوث والدراسات العليا,DEAN,معتمد تنظيميًا — مشروط بالترخيص,False
+ACDEV,التطوير الأكاديمي,DEAN,معتمد تنظيميًا — دون شاغل محدد,True
+ARCHIVE,الوثائق والأرشيف المؤسسي,DEAN,معتمد تنظيميًا — دون شاغل محدد,True
+STUARCH,الأرشيف الطلابي,STUDENT,معتمد تنظيميًا — دون شاغل محدد,True
+FIELD,التدريب الميداني والامتياز,DEAN,معتمد تنظيميًا — دون شاغل محدد,True
+COMMUNITY,خدمة المجتمع,TRAIN,معتمد تنظيميًا — دون شاغل محدد,True
