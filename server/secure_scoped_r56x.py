@@ -12,6 +12,9 @@ def login_page(*args,**kwargs):
     body=_r54_brand(_legacy_login(*args,**kwargs)).decode()
     body=body.replace('بوابة المراجعة المحلية المحمية','بوابة التجربة المحمية').replace('دخول آمن محليًا','تسجيل الدخول').replace('اسم الحساب المحلي','اسم الحساب')
     body=body.replace('class="panel ', 'class="md-login panel ').replace('مدار 360 — R56X + Workflow','مدار 360')
+    if os.environ.get('RENDER_EXTERNAL_HOSTNAME'):
+        return body.replace('</form>', '</form><a class="md-preview" href="/preview">استعراض ٩ وحدات دون تسجيل</a>'
+                            '<a class="md-preview" href="/preview/download">تنزيل المعاينة للعمل دون إنترنت</a>').encode()
     return body.replace('</form>','</form><a class="md-preview" href="https://samjmny31-byte.github.io/MADAR-360/">استعراض ٩ وحدات دون تسجيل</a>').encode()
 from scoped_finance_r51c import ROLES
 from scoped_portal_r53b import DEPTS

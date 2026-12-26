@@ -49,6 +49,17 @@ class Integration(unittest.TestCase):
     self.assertEqual(sum(not x['active'] for x in data['accounts']),41)
     self.assertEqual(len(self.get(self.dept)['sections']),1)
     self.assertEqual(len(self.get(self.dean)['sections']),12)
+ def test_scoped_academic_totals(self):
+    for c,n in [(self.dean,12),(self.dept,1)]:
+        data=self.get(c,'/api/reports56y?period=month&anchor=2024-03-04')
+        self.assertEqual(data['comparison']['end'],'2024-02-29')
+        self.assertEqual(data['academic']['الشعب المتاحة'],n)
+        self.assertTrue(all(type(v)==int for v in data['academic'].values()))
+        page=c.get(self.url+'/reports56y?period=month&anchor=2024-03-04')
+        self.assertIn('2024-02-29',page.text)
+        self.assertIn('المتابعة الأكاديمية',page.text)
+    self.assertIsNone(self.get(self.admin,'/api/reports56y')['academic'])
+    self.assertEqual(self.dept.get(self.url+'/api/reports56y?period=unknown').status_code,409)
  def test_reports(self):
     for c in [self.dean,self.dept,self.admin]:
         self.assertIn('current',self.get(c,'/api/reports56y?period=month&anchor=2025-02-01'))

@@ -3,6 +3,7 @@ import os, json, ssl, threading, tempfile, re, http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from init_r55b_demo import initialize
+import preview_routes
 import secure_scoped_r56x as server
 from protection_r54 import tls_context
 
@@ -56,6 +57,8 @@ def start():
                         return self.send_error(403)
                     if not self.path.startswith('/') or self.path.startswith('//') or self.headers.get('Transfer-Encoding'):
                         return self.send_error(400)
+                    if self.path in preview_routes.ROUTES:
+                        return preview_routes.serve(self)
                     if not state.ready:return self.send_error(503)
                     body=None
                     headers={'Cookie':self.headers.get('Cookie','')}

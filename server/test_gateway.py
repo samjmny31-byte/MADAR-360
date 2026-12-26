@@ -20,6 +20,22 @@ class TestGateway(unittest.TestCase):
             c.request('POST' if data else 'GET',path,data,{'Host':host,'Origin':'https://'+host,'X-Forwarded-Proto':'https','Content-Type':'application/x-www-form-urlencoded','Cookie':cookie})
             r=c.getresponse();body=r.read();return r,body
         try:
+            self.assertIn(b'href="/preview"',call('/login')[1])
+            r,page=call('/preview')
+            self.assertEqual(r.status,200)
+            self.assertIn(b'const modules=',page)
+            self.assertIsNone(r.getheader('Set-Cookie'))
+            self.assertIn('sandbox ',r.getheader('Content-Security-Policy'))
+            self.assertNotIn('allow-same-origin',r.getheader('Content-Security-Policy'))
+            r,offline=call('/preview/download')
+            self.assertEqual(page,offline)
+            self.assertIn('attachment',r.getheader('Content-Disposition'))
+            check=call('/preview/check')[1]
+            self.assertIn(b'function exercise',check)
+            self.assertNotIn(b'await fetch(',check)
+            self.assertEqual(call('/preview','denied')[0].status,405)
+            self.assertNotEqual(call('/preview/hosted.py')[0].status,200)
+            self.assertEqual(call('/api/accounts56f')[0].status,401)
             r,b=call('/login',urllib.parse.urlencode(dict(user='madar-admin',password=env['TRIAL_ADMIN'])))
             self.assertEqual(r.status,303)
             cookie=r.getheader('Set-Cookie').split(';')[0]
