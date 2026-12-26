@@ -51,3 +51,42 @@ body main table th{background:#f5e7cc;color:#513112}
 body main tbody tr:hover{background:#fff1ce}
 body .md-nav{background:#fffcf6}
 }
+
+/* MADAR 360 • balanced institutional workspace */
+@media screen{
+:root{--m-gap:clamp(12px,1.3vw,18px);--m-pad:clamp(12px,2.4vw,32px);--m-width:1360px;--m-row:44px;--m-radius:18px}
+html{font-family:Tajawal,"Noto Sans Arabic",Tahoma,Arial,sans-serif}
+html[lang=en]{direction:ltr}
+body main:has(>header):not(.md-login){box-sizing:border-box;inline-size:100%;max-inline-size:var(--m-width);margin-inline:auto;padding:var(--m-pad);text-align:start}
+main>header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:0 0 var(--m-gap);padding-block-end:16px;border-block-end:1px solid #80512430}
+main>header>div:first-child{flex:1 1 360px;min-width:0}
+main>header>span{padding:6px 12px;border:1px solid #dfcaa6;border-radius:14px;background:#fffcf6;color:#695640;font-size:13px}
+body main>header h1{margin:5px 0;font-size:clamp(22px,2.1vw,30px);line-height:1.45}
+main>header p,main .panel h2:first-child{margin-block-start:0}
+main>header p{margin-bottom:0}
+main :is(.stats,.columns,.grid,.filters,.dategrid){gap:var(--m-gap);min-inline-size:0}
+main :is(.columns,.stats,.grid,.dategrid,.filters,.controls)>*{min-inline-size:0;max-inline-size:100%}
+main .columns{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);align-items:start}
+main .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-block:var(--m-gap)}
+main .stats:has(>:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+main .stats:has(>:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+main :is(.panel,.stat,.report-card){box-sizing:border-box;min-inline-size:0;padding:clamp(14px,1.5vw,21px);border-radius:var(--m-radius);overflow-wrap:anywhere}
+main .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+main .stat strong{margin:0;line-height:1.35;font-size:clamp(21px,2vw,28px);font-variant-numeric:tabular-nums}
+main .panel+.panel:not(.columns>*),main .panel+.columns{margin-block-start:var(--m-gap)}
+main :is(label,button,select,input,textarea){box-sizing:border-box}
+main :is(select,textarea,input:not([type=checkbox],[type=radio],[type=range],[type=hidden])){inline-size:100%;max-inline-size:100%;min-inline-size:0;min-block-size:var(--m-row);font:inherit;padding:9px 12px}
+main :is(button,.filters a){min-block-size:var(--m-row);line-height:1.45}
+main button:hover{transform:none}
+main :is(.filters,.controls){flex-wrap:wrap;align-items:end;gap:10px}
+main .filters label{flex:1 1 180px;margin:0;min-width:0}
+main .dategrid{align-items:end}
+main :is(.scroll,.table-wrap){max-inline-size:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+main table{inline-size:100%;font-variant-numeric:tabular-nums}
+main table :is(td,th){text-align:start;vertical-align:middle;line-height:1.6;padding:10px 12px;overflow-wrap:normal}
+main :is(#info,#message):empty{display:none}
+main :is([dir=ltr],input[type=email],input[type=tel]){direction:ltr;text-align:left;unicode-bidi:isolate}
+@media(max-width:900px){main .columns{grid-template-columns:minmax(0,1fr)}main .stats{grid-template-columns:repeat(2,minmax(0,1fr))}main .panel{overflow-x:auto}}
+@media(max-width:600px){main>header{gap:8px;padding-bottom:12px}main>header>span{padding:4px 10px}main .filters label{flex-basis:100%}main .filters button{flex:1}main .stat{padding:12px}main .stats:has(>:nth-child(3):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}main .stats>:nth-child(3):last-child{grid-column:1/-1}main .dategrid{grid-template-columns:minmax(0,1fr)}main .panel button.primary{width:100%}}
+@media(max-width:359px){main .stats,main .stats:has(>:last-child){grid-template-columns:1fr}}
+}
