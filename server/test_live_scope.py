@@ -49,6 +49,12 @@ class Integration(unittest.TestCase):
     self.assertEqual(sum(not x['active'] for x in data['accounts']),41)
     self.assertEqual(len(self.get(self.dept)['sections']),1)
     self.assertEqual(len(self.get(self.dean)['sections']),12)
+ def test_scoped_summaries(self):
+    for c in [self.dean,self.dept]:
+        data=self.get(c)
+        self.assertEqual({r['student'] for r in data['summaries']},{r['student'] for r in data['results']})
+        self.assertIn('id="averages"',c.get(self.url+'/academic57').text)
+        self.assertNotIn('points',str(data['summaries']))
  def test_scoped_academic_totals(self):
     for c,n in [(self.dean,12),(self.dept,1)]:
         data=self.get(c,'/api/reports56y?period=month&anchor=2024-03-04')

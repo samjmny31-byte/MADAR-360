@@ -2,6 +2,7 @@
 Fail closed on historical finance data; no production financial policy or bulk RPC.
 """
 import re, uuid, hmac
+import payroll_accrual as accrual
 import linked_finance_r51c as L
 from datetime import date
 from contextlib import closing
@@ -76,8 +77,8 @@ class Finance(People):
             pmap[p['id']]=p
         for j in d['journals']:
             p=pmap.get(j.get('period'))
-            if j.get('r51') is not True or j.get('actor')!=MAKER or j['id'] in ids or ref(j['ref']) in refs or not p or not p['start']<=day(j['date'])<=p['end'] or (j['debit'],j['credit']) not in (L.LINK_PAIRS if 'linked' in j else PAIRS) or j.get('center')!='' or j.get('asset')!='' or j['status'] not in ('pending','posted','rejected'):raise Conflict()
-            if set(j)!=({'id','period','date','ref','description','debit','credit','amount','center','asset','actor','status','r51'}|({'reviewer','reviewNote'} if j['status']!='pending' else set())|({'ledger','posted_at'} if j['status']=='posted' else set())|({'linked'} if 'linked' in j else set())):raise Conflict()
+            if j.get('r51') is not True or j.get('actor')!=MAKER or j['id'] in ids or ref(j['ref']) in refs or not p or not p['start']<=day(j['date'])<=p['end'] or (j['debit'],j['credit']) not in ({accrual.PAIR} if 'payroll' in j else L.LINK_PAIRS if 'linked' in j else PAIRS) or j.get('center')!='' or j.get('asset')!='' or j['status'] not in ('pending','posted','rejected'):raise Conflict()
+            if set(j)!=({'id','period','date','ref','description','debit','credit','amount','center','asset','actor','status','r51'}|({'reviewer','reviewNote'} if j['status']!='pending' else set())|({'ledger','posted_at'} if j['status']=='posted' else set())|({'linked'} if 'linked' in j else set())|({'payroll'} if 'payroll' in j else set())):raise Conflict()
             amount(j['amount']);text(j['description'],500);ids.add(j['id']);refs.add(j['ref'])
             if j['status']=='pending':
                 if p['status']!='open' or any(k in j for k in ('ledger','reviewer','posted_at')):raise Conflict()
@@ -88,6 +89,7 @@ class Finance(People):
                     if j['ledger'] in posted:raise Conflict()
                     posted[j['ledger']]=ledger(j)
                 elif 'ledger' in j or 'posted_at' in j:raise Conflict()
+        accrual.validate(s,d)
         L.validate_groups(s,d)
         L.plans(s,d)
         if len(rows)!=len(posted):raise Conflict()
@@ -115,7 +117,7 @@ class Finance(People):
                     if fp!='[]' and not any(r['period']==p['id'] and r['account']==a and r['status']=='approved' and r['fingerprint']==fp and r['book']==r['statement']==balance for r in d['reconciliations']):raise Conflict()
         return s,d,rows
     def _view(self,a,d,rows):
-        totals={k:0 for k in sorted(set(ACCOUNTS)|{x for p in L.LINK_PAIRS for x in p})}
+        totals={k:0 for k in sorted(set(ACCOUNTS)|set(accrual.PAIR)|{x for p in L.LINK_PAIRS for x in p})}
         total=0
         for j in d['journals']:
             if j['status']=='posted':

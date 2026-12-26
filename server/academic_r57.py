@@ -1,5 +1,6 @@
 """Reconstructed R57 academic routes for the synthetic campus."""
 import re
+from result_summary import summarize
 from contextlib import closing
 from datetime import date
 from scoped_academic_r53b_base import DEAN,DEPTS,CONTROL,PUBLISHED,MAIN,require,text,now,uid,dump,validate_store,E
@@ -53,9 +54,9 @@ def read(auth,service,s):
             course=m[6][secs[e['section']]['course']]
             g=m[11].get(k)
             score=int(g['fields']['score']) if g and g['status']==PUBLISHED else None
-            results.append(dict(student=e['student'],name=m[5][e['student']]['name'],course=course['name'],score=score,threshold=course['pass'],status='unpublished' if score is None else 'pass' if score>=course['pass'] else 'fail'))
+            results.append(dict(credits=course['credits'],term=course['term'],student=e['student'],name=m[5][e['student']]['name'],course=course['name'],score=score,threshold=course['pass'],status='unpublished' if score is None else 'pass' if score>=course['pass'] else 'fail'))
         return dict(assignment=a,revision=c.execute('SELECT revision FROM meta WHERE id=1').fetchone()[0],
-            term=next(iter(m[2]['terms']),None),csrf=s['csrf'],pilot=True,results=results,
+            term=next(iter(m[2]['terms']),None),csrf=s['csrf'],pilot=True,results=results,summaries=summarize(results),
             sections=[v|dict(courseName=m[6][v['course']]['name'],program=m[6][v['course']]['program']) for v in secs.values()],
             makeups=[{k:v for k,v in r.items() if k not in ('account','review_account')} for r in rows_for(m) if r['section'] in secs and (a!=CONTROL or r['status']=='approved')])
 

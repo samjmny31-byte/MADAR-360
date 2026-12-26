@@ -1,4 +1,4 @@
-"""R56X synthetic payroll preparation; no posting, payment or salary policy inference."""
+"""Synthetic preparation and pending accrual requests. No disbursement."""
 from contextlib import closing
 from datetime import date
 import re,uuid
@@ -61,13 +61,30 @@ def read(auth,service,s):
         if not eligible(c,a):raise Forbidden()
         st,d,_=service._finance(db);rows=records(st,d)
         visible=[r for r in rows if a!=ACCOUNTING or r['status']=='approved']
-        return {'assignment':a,'csrf':s['csrf'],'rows':visible,'periods':[{'id':p['id'],'name':p['name'],'start':p['start'],'end':p['end']} for p in d['periods'] if p['status']=='open'] if a==MAKER else [],'recipients':[{'id':t,'title':ASSIGNMENTS[t]['title']} for t in RECIPIENTS if eligible(c,t)] if a==MAKER else [],'titles':{t:ASSIGNMENTS[t]['title'] for t in RECIPIENTS},'mode':'synthetic-preparation-only'}
+        by_source={j['payroll']:j for j in d['journals'] if 'payroll' in j}
+        visible=[r|{'retry':by_source[r['id']]['id'] if by_source.get(r['id'],{}).get('status')=='rejected' else None,'accrual':by_source[r['id']]['status'] if r['id'] in by_source else None} for r in visible]
+        return {'assignment':a,'csrf':s['csrf'],'rows':visible,'periods':[{'id':p['id'],'name':p['name'],'start':p['start'],'end':p['end']} for p in d['periods'] if p['status']=='open'] if a==MAKER else [],'recipients':[{'id':t,'title':ASSIGNMENTS[t]['title']} for t in RECIPIENTS if eligible(c,t)] if a==MAKER else [],'titles':{t:ASSIGNMENTS[t]['title'] for t in RECIPIENTS},'mode':'synthetic-net-accrual','separatePreparers':independent(ACCOUNTING,MAKER)}
 
 def change(auth,service,s,b):
     if not permitted(s):raise Forbidden()
     a=s['assignment'];op=b.get('op') if isinstance(b,dict) else None
-    fields={'submit':{'op','assignment','period','month','base','add','ded','reference','note'},'approve':{'op','id','revision','note'},'reject':{'op','id','revision','note'},'cancel':{'op','id','revision','note'}}
+    fields={'accrue':{'op','id','revision'},'submit':{'op','assignment','period','month','base','add','ded','reference','note'},'approve':{'op','id','revision','note'},'reject':{'op','id','revision','note'},'cancel':{'op','id','revision','note'}}
+    if op=='accrue' and 'retry' in b:fields[op].add('retry')
     if op not in fields or set(b)!=fields[op]:raise ValueError('Invalid fields')
+    if op=='accrue':
+        if a!=ACCOUNTING:raise Forbidden()
+        from payroll_accrual import request
+        with closing(auth.connect()) as c,closing(service.store.connect()) as db,db:
+            c.execute('BEGIN')
+            if not eligible(c,a) or auth.binding(s['user'])!=a:raise Forbidden()
+            db.execute('BEGIN IMMEDIATE')
+            state,finance,_=service._finance(db)
+            result=request(service,c,state,finance,b)
+            validate_store(MAIN,state)
+            db.execute('UPDATE stores SET value=? WHERE key=?',(dump(state),MAIN))
+            service._finance(db)
+            db.execute('UPDATE meta SET revision=revision+1 WHERE id=1')
+            return result
     if a!=(MAKER if op in ('submit','cancel') else REVIEWER):raise Forbidden()
     note=string(b['note'],500)
     with closing(auth.connect()) as c,closing(service.store.connect()) as db,db:
@@ -98,4 +115,4 @@ def change(auth,service,s,b):
         return {'id':r['id'],'status':r['status'],'revision':r['revision']}
 
 def page():
-    return '''<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مدار | المستحقات والرواتب</title><link rel="stylesheet" href="/payroll56x.css"><script defer src="/payroll56x.js"></script></head><body><main><header><div><small>MADAR 360 · R56X · PAYROLL</small><h1>إعداد المستحقات والرواتب</h1><p>كشف مراجعة تجريبي، دون صرف أو قيد مالي.</p></div><a href="/dashboard">مساحة العمل</a></header><div id="payroll"></div></main></body></html>'''.encode()
+    return '''<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مدار | المستحقات والرواتب</title><link rel="stylesheet" href="/payroll56x.css"><script defer src="/payroll56x.js"></script></head><body><main><header><div><small>MADAR 360 · R56X · PAYROLL</small><h1>إعداد المستحقات والرواتب</h1><p>استحقاقات تجريبية للمراجعة دون صرف نقدي.</p></div><a href="/dashboard">مساحة العمل</a></header><div id="payroll"></div></main></body></html>'''.encode()
