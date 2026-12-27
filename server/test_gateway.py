@@ -21,6 +21,21 @@ class TestGateway(unittest.TestCase):
             r=c.getresponse();body=r.read();return r,body
         try:
             self.assertIn(b'href="/preview"',call('/login')[1])
+            # Even a slow private write must not stall the public preview.
+            gate=next(x.cell_contents for x in srv.RequestHandlerClass.process.__closure__
+                      if isinstance(x.cell_contents,type(threading.Lock())))
+            with gate:
+                self.assertEqual(call('/preview')[0].status,200)
+            vault=next(x.cell_contents for x in srv.RequestHandlerClass.forward.__closure__
+                       if isinstance(x.cell_contents,vault_state.State))
+            vault.ready=False
+            try:
+                r,b=call('/healthz')
+                self.assertEqual((r.status,b),(503,b'madar-storage-unavailable'))
+                self.assertEqual(call('/login')[0].status,503)
+                self.assertEqual(call('/preview/check')[0].status,200)
+            finally:
+                vault.ready=True
             r,page=call('/preview')
             self.assertEqual(r.status,200)
             self.assertIn(b'const modules=',page)

@@ -51,7 +51,7 @@ def start():
                     if self.path=='/healthz' and self.command=='GET':
                         self.send_response(200 if state.ready else 503)
                         self.end_headers()
-                        self.wfile.write(b'madar-demo-ready')
+                        self.wfile.write(b'madar-demo-ready' if state.ready else b'madar-storage-unavailable')
                         return
                     if self.headers.get_all('Host')!=[host] or self.headers.get('X-Forwarded-Proto')!='https':
                         return self.send_error(403)
@@ -93,6 +93,9 @@ def start():
                         self.wfile.write(data)
                     finally:c.close()
                 def process(self):
+                    # Public static pages cannot read session or database state.
+                    if self.command=='GET' and self.path in preview_routes.ROUTES:
+                        return self.forward()
                     with mutex:self.forward()
                 do_GET=do_POST=process
             with ThreadingHTTPServer(('0.0.0.0',int(os.environ['PORT'])),Gateway) as service:
