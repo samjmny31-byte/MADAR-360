@@ -13,21 +13,65 @@ input,select{width:100%;display:block}button{cursor:pointer;font-weight:bold}but
 :focus-visible{outline:3px solid #986120;outline-offset:3px}.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
 #stats{font-weight:bold;color:#70471f}#notice{color:#882f23;font-weight:bold}progress{width:100%;accent-color:#805124}
 .reason{color:#70471f;background:#fbf0da;border-radius:8px;padding:6px 12px;margin:10px 0}.panel{margin-top:12px}
+
+body{background:linear-gradient(125deg,#f3eadb,#faf7ef 45%,#f4ecdc);min-height:100vh}
+header{background:linear-gradient(120deg,#402810,#69421f 80%,#805124);padding:clamp(18px,3vw,32px);border:0;border-inline-start:6px solid #efc77c}
+header p{max-width:80ch;color:#fff6e7}h1{font-size:clamp(25px,4vw,34px)}
+#metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+#metrics button{font-size:15px;text-align:start;padding:16px;border:1px solid #dfcaa6;border-radius:17px}
+#metrics strong{display:block;font:700 30px/1.3 Tajawal,Tahoma,sans-serif}
+#metrics button[aria-pressed=true]{background:#674019;border-color:#674019}
+#tabs button{flex:1}#items{background:none;padding:0;border:0;margin-top:14px}
+article{border-inline-start:5px solid #bc8847;padding:20px}article.urgent{border-inline-start-color:#963f29}
+.urgent .reason{color:#792a1a;background:#f9e8df}
+#notice:empty{display:none}#notice{padding:10px;background:#fff1ce;border-radius:10px}
+#pager{justify-content:space-between}.tools{margin:14px 0 0}
+#stats{margin-top:14px}#help{font-size:14px;color:#695640}
+@media(max-width:700px){#metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#metrics button{font-size:14px;padding:10px}.tools button{flex:1 1 130px}#tabs button{font-size:14px;padding:7px}header p{font-size:14px}article{padding:14px}main{padding:10px}}
+@media print{#items{border:0}article{break-inside:avoid}.tools,#pager{display:none}}
 </style>
 <main><header><small>MADAR 360 &nbsp; / &nbsp; كلية بلقيس اليمن</small><h1>مراجعة ما قبل الترحيل</h1>
-<p>اربط كل تصحيح بمرجع داخلي. راجع صف الطالب في ورقة المستوى المعني من الكشف الموحد، حسب ترتيب النسخة الأصلية.</p>
-<p>الملف يعمل محليًا. احفظ عملك قبل الإغلاق، واحتفظ بملف المتابعة داخل الكلية. لا يغيّر هذا السجل بيانات النظام أو يفعل الحسابات.</p></header>
+<p>حدّد سبب المراجعة، ثم ارجع إلى الصف الأصلي قبل توثيق التصحيح. تبقى التعديلات داخل جهازك ولا تعتمد أي سجل في النظام.</p></header>
+<div id="metrics" aria-label="مسارات مراجعة الطلاب"></div>
 <div class="panel"><nav class="line" id="tabs"></nav><p id="stats"></p><progress id="meter" aria-label="الصفوف الموثقة"></progress>
+<div id="studentFilters" class="grid">
+<label>المستوى<select id="level"><option value="">جميع المستويات</option><option>المستوى الأول</option><option>المستوى التكميلي</option></select></label>
+<label>سبب المراجعة<select id="issue"><option value="">كل الأسباب</option></select></label>
+<label>التخصص<select id="major"><option value="">كل التخصصات</option></select></label></div>
 <div class="grid"><label>بحث بالصف أو التخصص أو الرمز<input id="search" type="search"></label>
 <label>حالة المراجعة<select id="filter"><option value="">الكل</option><option value="0">لم يُراجع</option><option value="1">يحتاج استكمالًا</option><option value="2">موثق للمراجعة النهائية</option></select></label></div>
-<p>عند اختيار «موثق» يلزم إدخال رقم المرجع والتصحيح. لا تُدخل أسماء أو كلمات مرور. للفصل بين التكليفات يُرجع إلى قرار الإدارة.</p>
-<div class="line"><button id="save">حفظ ملف المتابعة</button><button id="open">استئناف من ملف</button><input type="file" id="file" accept=".json" style="display:none"><button id="apply">تحديث التصفية</button></div>
+<p id="help">يظهر رقم الصف من ورقة المستوى في الكشف الموحد. الفرز حسب المسار يفترض بكالوريوس عامًا للأول وتكميليًا للتكميلي. الترشيح يحتاج إلى رقم من مرجع مستقل. حفظ ملف المتابعة ضروري قبل الإغلاق.</p>
+<div class="line tools"><button id="save">حفظ التقدم</button><button id="open">استئناف ملف</button><button id="merge">دمج مراجعة زميل</button><button id="list">تصدير قائمة العمل</button><input type="file" id="file" accept=".json" style="display:none"><button id="apply">تحديث النتائج</button></div>
 <p role="alert" id="notice"></p></div>
-<div class="line"><button id="prev">السابق</button><span id="range"></span><button id="next">التالي</button></div>
+<div class="line" id="pager"><button id="prev">السابق</button><span id="range"></span><button id="next">التالي</button></div>
 <section id="items" class="panel"></section></main>
 <script>
 const rows=@@DATA@@, stamp='@@STAMP@@';
 const $=id=>document.getElementById(id), types={students:'الطلاب',roles:'التكليفات',courses:'المقررات'};
+const audit=@@AUDIT@@;
+const labels={absent:'لا يوجد رقم صالح مطابق في الجرد',major:'اختلاف التخصص أو غيابه',track:'راجع المسار الدراسي',duplicate:'رقم مكرر أو عدة قيود غير محسومة',multi:'ترشيح بالمسار والتخصص من عدة قيود',single:'ترشيح أولي من قيد واحد',coord:'رقم تنسيق مكرر',source:'رقم غير متسق في المصدر',level:'اختلاف المستوى',state:'تعارض حالة التسجيل',name:'اسم مكرر في الكشف'};
+function bucket(r){
+ const a=audit[r[0]];
+ if(!a)return '';
+ if(a[0]==='absent')return 'absent';
+ if(a[1].length||!['single','multi'].includes(a[0]))return 'review';
+ return a[0];
+}
+function explain(r){
+ const a=audit[r[0]];
+ return a?[a[0],...a[1]].map(k=>labels[k]).join(' · '):r[4];
+}
+function combine(existing,incoming){
+ validate(incoming);
+ const all=new Map(existing);
+ for(const v of incoming){
+  const prior=all.get(v[0]);
+  if(prior&&JSON.stringify(prior)!==JSON.stringify(v))throw Error('تعارض في '+db.get(v[0])[2]+'، لم يتم دمج أي صف.');
+  all.set(v[0],v)
+ }
+ validate([...all.values()]);
+ return all;
+}
 const db=new Map(rows.map(r=>[r[0],r]));
 const ascii=s=>s.trim().replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c));
 function validate(notes){
@@ -49,8 +93,34 @@ function validate(notes){
   }
  }
 }
-let notes=new Map(),tab='students',offset=0,dirty=false;
+let notes=new Map(),tab='students',offset=0,dirty=false,group='',merging=false,visible=[];
 const node=(t,s)=>{const e=document.createElement(t);e.textContent=s;return e};
+const students=rows.filter(r=>r[1]==='students');
+for(const name of [...new Set(students.map(r=>r[3]))].sort())$('major').add(new Option(name,name));
+for(const [k,name] of Object.entries(labels))if(students.some(r=>audit[r[0]]?.flat().includes(k)))$('issue').add(new Option(name,k));
+function metrics(){
+ const root=$('metrics');root.replaceChildren();
+ root.hidden=tab!=='students'||!Object.keys(audit).length;
+ if(root.hidden){root.style.display='none';return}
+ root.style.display='';
+ for(const [k,name] of [['single','ترشيح أولي'],['multi','تمييز بالمسار'],['review','تعارضات للمراجعة'],['absent','بدون تطابق صالح']]){
+  const b=node('button',name);
+  b.prepend(node('strong',String(students.filter(r=>bucket(r)===k).length)));
+  b.setAttribute('aria-pressed',String(k===group));
+  b.onclick=()=>{group=group===k?'':k;clearFilters();reset()};root.append(b)
+ }
+}
+function clearFilters(){for(const id of ['major','issue','level','filter','search'])$(id).value=''}
+function matchRow(r,q,f){
+ if(r[1]!==tab||f&&(notes.get(r[0])?.[1]||'0')!==f)return false;
+ if(tab==='students'){
+  if(group&&bucket(r)!==group)return false;
+  if($('level').value&&!r[2].startsWith($('level').value+' ·'))return false;
+  if($('major').value&&r[3]!==$('major').value)return false;
+  if($('issue').value&&!audit[r[0]]?.flat().includes($('issue').value))return false
+ }
+ return [r[2],r[3],explain(r)].join(' ').toLowerCase().includes(q)
+}
 function progress(){
  const list=rows.filter(r=>r[1]===tab);
  const complete=list.filter(r=>notes.get(r[0])?.[1]==='2').length;
@@ -58,26 +128,29 @@ function progress(){
  $('stats').textContent='محدّد للتوثيق '+complete+' من '+list.length+' · '+(dirty?'تعديلات تحتاج حفظًا':'تُفحص المدخلات عند الحفظ');
 }
 function render(){
+ metrics();
+ $('studentFilters').style.display=tab==='students'?'':'none';
+ $('issue').parentNode.style.display=Object.keys(audit).length?'':'none';
  $('tabs').replaceChildren();
  for(const [k,name] of Object.entries(types)){
   const b=node('button',name+' · '+rows.filter(r=>r[1]===k).length);
-  b.setAttribute('aria-pressed',String(tab===k));b.onclick=()=>{tab=k;$('search').value=$('filter').value='';reset()};$('tabs').append(b)
+  b.setAttribute('aria-pressed',String(tab===k));b.onclick=()=>{tab=k;group='';clearFilters();reset()};$('tabs').append(b)
  }
  progress();const q=ascii($('search').value).toLowerCase(),f=$('filter').value;
- const found=rows.filter(r=>r[1]===tab&&(!f||(notes.get(r[0])?.[1]||'0')===f)&&r.slice(2).join(' ').toLowerCase().includes(q));
+ const found=rows.filter(r=>matchRow(r,q,f));visible=found;
  if(offset>=found.length)offset=0;
  $('prev').disabled=!offset;$('next').disabled=offset+10>=found.length;
  $('range').textContent=found.length?(offset+1)+' – '+Math.min(found.length,offset+10)+' من '+found.length:'لا يوجد تطابق';
  $('items').replaceChildren();
  for(const [id,k,desc,extra,reason] of found.slice(offset,offset+10)){
-  const a=node('article',''),why=node('p',reason);why.className='reason';
+  const a=node('article',''),why=node('p',explain(db.get(id)));if(['review','absent'].includes(bucket(db.get(id))))a.className='urgent';why.className='reason';
   a.append(node('h2',desc),node('div',extra),why);
   const box=node('div','');box.className='grid';
   const s=$('filter').cloneNode(true);s.removeAttribute('id');s.options[0].remove();
   const ref=node('input',''),fix=node('input','');ref.maxLength=90;fix.maxLength=180;
   const v=notes.get(id)||[id,'0','',''];s.value=v[1];ref.value=v[2];fix.value=v[3];
   for(const [name,e] of [['حالة الصف',s],['مرجع المستند أو القرار',ref],[k==='students'?'الرقم الأكاديمي المراجع':k==='roles'?'رمز الموظف والتكليف المقترح':'الرمز والساعات أو التصحيح',fix]]){
-   e.oninput=()=>{notes.set(id,[id,s.value,ref.value,fix.value]);dirty=true;progress()};
+   e.oninput=()=>{if(s.value==='0'&&!ref.value&&!fix.value)notes.delete(id);else notes.set(id,[id,s.value,ref.value,fix.value]);dirty=true;progress()};
    const l=node('label',name);l.append(e);box.append(l)
   }
   a.append(box);$('items').append(a)
@@ -86,7 +159,9 @@ function render(){
 function reset(){offset=0;render()}
 $('prev').onclick=()=>{offset-=10;render()};$('next').onclick=()=>{offset+=10;render()};
 $('search').oninput=$('filter').onchange=$('apply').onclick=reset;
-$('open').onclick=()=>$('file').click();
+for(const id of ['issue','level','major'])$(id).onchange=reset;
+$('open').onclick=()=>{merging=false;$('file').click()};
+$('merge').onclick=()=>{merging=true;$('file').click()};
 $('file').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;e.target.value='';
  try{
@@ -94,9 +169,25 @@ $('file').onchange=async e=>{
   const d=JSON.parse(await file.text());
   if(d.stamp!==stamp||d.version!==1)throw Error('الملف لا يتطابق مع نسخة المراجعة');
   validate(d.notes);
+  if(merging){
+   const merged=combine(notes,d.notes);
+   notes=merged;dirty=true;$('notice').textContent='تم الدمج بعد التحقق من التكرار. احفظ النسخة المجمّعة.';reset();return
+  }
   if(notes.size&&!confirm('استبدال الملاحظات الحالية بالملف المحدد؟'))return;
   notes=new Map(d.notes.map(n=>[n[0],n]));dirty=false;$('notice').textContent='استُعيد ملف المتابعة';reset()
  }catch(ex){$('notice').textContent=ex instanceof SyntaxError?'تعذر قراءة الملف':ex.message}
+};
+$('list').onclick=()=>{
+ render();
+ if(!visible.length){$('notice').textContent='القائمة خالية';return}
+ const lines=[['القسم','المرجع','البند','سبب المراجعة','الحالة']];
+ for(const r of visible)lines.push([types[r[1]],r[2],r[3],explain(r),$('filter').options[Number(notes.get(r[0])?.[1]||0)+1].text]);
+ const cell=x=>'"'+String(x).replace(/^[\s=+@-]/,v=>"'"+v).replaceAll('"','""')+'"';
+ const a=node('a','');
+ a.download='MADAR-queue-'+Date.now()+'.csv';
+ a.href=URL.createObjectURL(new Blob(['\uFEFF'+lines.map(line=>line.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ $('notice').textContent='صدّرت القائمة المصفّاة دون أرقام الطلاب أو الملاحظات. استخدم حفظ التقدم للاحتفاظ بالتصحيحات.'
 };
 $('save').onclick=()=>{
  const data=[...notes.values()];

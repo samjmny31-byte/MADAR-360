@@ -3,7 +3,9 @@ import json, sqlite3, hashlib, sys
 from pathlib import Path
 from contextlib import closing
 
-def build(path, target):
+def build(path, target, roster=None, inventory=None):
+    staged=[]
+    if bool(roster)!=bool(inventory):raise ValueError("Supply both workbooks")
     data=[]
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as db:
         db.execute('PRAGMA query_only=ON')
@@ -13,6 +15,7 @@ def build(path, target):
                 if active!=0: raise ValueError('Not staging')
                 r=json.loads(raw)
                 if table=='students':
+                    staged.append(('students-'+str(n),r))
                     desc=f'{r[0]} · صف {r[1]}'
                     extra=r[3]
                     reason=r[6]
@@ -31,7 +34,11 @@ def build(path, target):
                 data.append([table+'-'+str(n),table,desc,extra,reason])
     body=json.dumps(data,ensure_ascii=False,separators=(',',':'))
     stamp=hashlib.sha256(body.encode()).hexdigest()
+    audit={}
+    if roster:
+        from reconcile import reconcile
+        audit=reconcile(staged,roster,inventory)
     page=Path(__file__).with_name('template.html').read_text(encoding='utf8')
     with Path(target).open('x',encoding='utf8') as out:
-        out.write(page.replace('@@STAMP@@',stamp).replace('@@DATA@@',body.replace('<',r'\u003c')))
+        out.write(page.replace('@@STAMP@@',stamp).replace('@@AUDIT@@',json.dumps(audit)).replace('@@DATA@@',body.replace('<',r'\u003c')))
 if __name__=='__main__':build(*sys.argv[1:])

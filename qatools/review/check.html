@@ -1,0 +1,57 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-src about: 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>مدار | فحص أداة المراجعة</title><style>body{max-width:800px;margin:5vw auto;padding:16px;background:#f4efe5;color:#513112;font:18px/1.8 Tajawal,Tahoma,sans-serif}iframe{position:fixed;top:0;left:110vw;height:800px;border:none}</style>
+<h1>فحص أداة المراجعة المحلية</h1><p>بيانات اختبار اصطناعية. لا تُرفع أي سجلات.</p><div id="log">جارٍ الاختبار…</div>
+<script>
+function exercise(){
+ const results=[];
+ const ok=(pass,label)=>{if(!pass)throw Error(label);results.push(label)};
+ try{
+  ok(document.documentElement.scrollWidth<=innerWidth+1,'العرض');
+  ok($('items').children.length===10,'التقسيم');
+  $('next').click();ok($('items').children.length===2,'الصفحة التالية');
+  $('metrics').children[1].click();ok(visible.length===1,'الترشيح بالمسار');
+  $('tabs').firstChild.click();$('issue').value='coord';$('issue').onchange();
+  ok(visible.length===1,'تصفية التكرار');
+  const a=$('items').firstChild,inputs=a.querySelectorAll('input'),s=a.querySelector('select');
+  s.value='2';inputs[0].value='test';inputs[1].value='٢٠٢٦٠٠٠٠١';inputs[1].oninput();
+  ok(notes.size===1&&dirty,'تعديل');
+  const merged=combine(notes,[['roles-1','1','test','trial']]);
+  ok(merged.size===2,'دمج');
+  let conflicts=0;
+  for(const n of [['students-1','1','other',''],['students-2','2','test','202600001']]){
+    try{combine(notes,[n])}catch{conflicts++}
+  }
+  ok(conflicts===2&&notes.size===1,'رفض التعارض والتكرار');
+  let files=[];
+  HTMLAnchorElement.prototype.click=function(){files.push(this.download)};
+  $('list').click();$('save').click();
+  ok(files.length===2&&files[0].endsWith('.csv')&&files[1].endsWith('.json'),'إعداد التصدير');
+  $('tabs').children[1].click();ok(visible.length===1,'التكليفات');
+  $('tabs').children[2].click();ok(visible.length===1,'المقررات');
+  parent.postMessage({pass:true,count:results.length},'*')
+ }catch(e){parent.postMessage({pass:false,error:e.message},'*')}
+}
+async function run(){
+ const source=await fetch('./template.html',{cache:'no-store'});if(!source.ok)throw Error('template');
+ const html=await source.text();
+ const fixture=Array.from({length:12},(_,i)=>['students-'+(i+1),'students','صف '+(i+1),'تجربة','مراجعة']);
+ const audit=Object.fromEntries(fixture.map(([k],i)=>[k,[i===1?'multi':'single',i===0?['coord']:[]]]));
+ fixture.push(['roles-1','roles','دور','مثال','مراجعة'],['courses-1','courses','مقرر','مثال','مراجعة']);
+ const doc=html.replace('@@DATA@@',JSON.stringify(fixture)).replace('@@AUDIT@@',JSON.stringify(audit)).replace('@@STAMP@@','fixture').replace('</script' + '>',"\naddEventListener('load',"+exercise.toString()+")<\/script>");
+ const output=[];
+ for(const width of [390,768,1440]){
+  const frame=document.createElement('iframe');frame.sandbox='allow-scripts';frame.width=width;frame.title='اختبار';document.body.append(frame);
+  const reply=await new Promise(resolve=>{
+   const timer=setTimeout(()=>finish({error:'مهلة'}),4500);
+   function finish(result){clearTimeout(timer);removeEventListener('message',receive);resolve(result)}
+   function receive(e){if(e.source===frame.contentWindow)finish(e.data)}
+   addEventListener('message',receive);frame.srcdoc=doc
+  });
+  output.push(width+' — '+(reply.pass?'نجح '+reply.count:'تعذر '+reply.error));frame.remove()
+ }
+ document.getElementById('log').textContent=output.join(' | ')
+}
+run().catch(()=>document.getElementById('log').textContent='تعذر إكمال الاختبار')
+</script></html>
