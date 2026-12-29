@@ -9,6 +9,92 @@ from protection_r54 import tls_context
 
 ROLES = 'lecturer department student guardian audit control dean'.split()
 
+import hashlib,hmac,secrets,time,sqlite3
+from urllib.parse import parse_qs
+from http.cookies import SimpleCookie
+from contextlib import closing
+
+def verifier(password,salt):
+    return salt+hashlib.scrypt(password.encode(),salt=salt,n=32768,r=8,p=1,dklen=32,maxmem=67108864)
+
+class Staff:
+    # Calls serialized by Gateway.process. No staff cookie is an ERP role.
+    def __init__(self,path,state,seed):
+        self.path,self.state=path,state
+        self.tokens,self.tries={},{}
+        self.failed=False
+        if not seed:return
+        rows=json.loads(seed)
+        if set(rows)!={'byc'+str(i) for i in range(1,52)}:raise ValueError('Incomplete roster')
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('begin immediate')
+            db.execute('create table if not exists staff_login(uid text primary key, proof blob not null check(length(proof)=48), temporary integer not null)')
+            db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
+            dirty=db.total_changes
+        if dirty:state.save()
+        print('Staff login ready: 51 independent identities',flush=True)
+
+    def handle(self,h,body):
+        def reply(msg='',status=200,token=None):
+            h.send_response(status)
+            h.send_header('Cache-Control','no-store')
+            h.send_header('Content-Type','text/html; charset=utf-8')
+            h.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            if token is not None:
+                h.send_header('Set-Cookie','__Host-staff='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
+                h.send_header('Location','/staff' if token else '/login')
+            h.end_headers()
+            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:460px}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}</style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
+            return True
+        if body is not None:
+            if len(body)>8192 or h.headers.get_content_type()!='application/x-www-form-urlencoded':return False
+            try:f=parse_qs(body.decode(),max_num_fields=5)
+            except ValueError:return False
+        now=time.monotonic()
+        if h.path=='/login' and body is not None:
+            u=f.get('user',[''])[0].strip().lower()
+            if not re.fullmatch(r'byc(?:[1-9]|[1-4][0-9]|5[01])',u):return False
+            if self.failed:return reply('تعذر حفظ البيانات',503)
+            tries=self.tries[u]=[t for t in self.tries.get(u,[]) if now-t<300]
+            if len(tries)>=6:return reply('أعد المحاولة بعد خمس دقائق',429)
+            tries.append(now)
+            with closing(sqlite3.connect(self.path)) as db:
+                row=db.execute('select proof from staff_login where uid=?',(u,)).fetchone()
+            if not row or not hmac.compare_digest(row[0],verifier(f.get('password',[''])[0],row[0][:16])):
+                return reply('تعذر الدخول. <a href="/login">حاول مجددًا</a>',401)
+            tries.clear()
+            self.tokens={k:v for k,v in self.tokens.items() if v[0]!=u and v[1]>now}
+            key=secrets.token_urlsafe(32)
+            self.tokens[key]=(u,now+900,secrets.token_hex(24))
+            return reply('',303,key)
+        if h.path!='/staff':return False
+        cookies=SimpleCookie()
+        try:cookies.load(h.headers.get('Cookie',''))
+        except Exception:return reply('',400)
+        key=cookies['__Host-staff'].value if '__Host-staff' in cookies else ''
+        u,expiry,csrf=self.tokens.get(key,('',0,''))
+        if expiry<=now or self.failed:return reply('',303,'')
+        with closing(sqlite3.connect(self.path)) as db:
+            proof,temp=db.execute('select proof,temporary from staff_login where uid=?',(u,)).fetchone()
+            if body is not None:
+                if f.get('csrf')!=[csrf]:return reply('',403)
+                if 'logout' in f:
+                    self.tokens.pop(key,None)
+                    return reply('',303,'')
+                pw=f.get('new',[''])[0]
+                if not 14<=len(pw)<=128 or f.get('confirm')!=[pw] or verifier(pw,proof[:16])==proof:
+                    return reply('اختر كلمة جديدة متطابقة من 14 إلى 128 حرفًا. <a href="/staff">عودة</a>',400)
+                with db:db.execute('update staff_login set proof=?,temporary=0 where uid=?',(verifier(pw,secrets.token_bytes(16)),u))
+                self.tokens.pop(key,None)
+                try:self.state.save()
+                except Exception:
+                    self.failed=True
+                    return reply('تعذر تأكيد الحفظ. راجع الإدارة.',503)
+                return reply('',303,'')
+        hidden=f'<input type=hidden name=csrf value="{csrf}">'
+        title='غيّر كلمة المرور المؤقتة للدخول مجددًا' if temp else 'تم تفعيل حسابك. صلاحيات الوحدات بانتظار الاعتماد.'
+        return reply(f'''<b>{u}</b><p>{title}</p><form method=post>{hidden}<label>كلمة مرور جديدة (14–128 حرفًا)<input name=new type=password autocomplete=new-password minlength=14 maxlength=128 required></label><label>تأكيد كلمة المرور<input name=confirm type=password autocomplete=new-password required></label><button>حفظ وتسجيل الخروج</button></form><form method=post>{hidden}<button name=logout value=1>خروج</button></form>''')
+
 def start():
     os.chdir(Path(__file__).resolve().parent)
     os.umask(0o077)
@@ -40,6 +126,8 @@ def start():
         p=root/'tls/local-ca'
         with server.make_secure_server(tasks,auth,layout_admins=['madar-admin'],account_admins=['madar-admin'],ssl_context=tls_context(p/'cert.pem',p/'key.pem')) as inner:
             if fresh or migrated:state.save()
+            seed=os.environ.pop('STAFF_PROOFS','')
+            staff=Staff(root/'data/auth.sqlite3',state,seed) if seed else None
             ctx=ssl.create_default_context(cafile=str(p/'ca.pem'))
             threading.Thread(target=inner.serve_forever,daemon=True).start()
             class Gateway(BaseHTTPRequestHandler):
@@ -74,6 +162,7 @@ def start():
                         headers['Content-Type']=self.headers.get('Content-Type','')
                         for k in self.headers:
                             if k.lower().startswith(('x-csrf','x-madar-')):headers[k]=self.headers[k]
+                    if staff and self.path in ('/staff','/login') and staff.handle(self,body):return
                     c=http.client.HTTPSConnection('127.0.0.1',inner.server_port,context=ctx,timeout=20)
                     try:
                         c.request(self.command,self.path,body,headers)
