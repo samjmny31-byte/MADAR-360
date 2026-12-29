@@ -81,6 +81,8 @@ class Staff:
                 if 'logout' in f:
                     self.tokens.pop(key,None)
                     return reply('',303,'')
+                if not temp and not hmac.compare_digest(proof,verifier(f.get('current',[''])[0],proof[:16])):
+                    return reply('تحقق من كلمة المرور الحالية. <a href="/staff">عودة</a>',400)
                 pw=f.get('new',[''])[0]
                 if not 14<=len(pw)<=128 or f.get('confirm')!=[pw] or verifier(pw,proof[:16])==proof:
                     return reply('اختر كلمة جديدة متطابقة من 14 إلى 128 حرفًا. <a href="/staff">عودة</a>',400)
@@ -90,10 +92,22 @@ class Staff:
                 except Exception:
                     self.failed=True
                     return reply('تعذر تأكيد الحفظ. راجع الإدارة.',503)
-                return reply('',303,'')
+                fresh=secrets.token_urlsafe(32)
+                self.tokens[fresh]=(u,now+900,secrets.token_hex(24))
+                return reply('',303,fresh)
         hidden=f'<input type=hidden name=csrf value="{csrf}">'
-        title='غيّر كلمة المرور المؤقتة للدخول مجددًا' if temp else 'تم تفعيل حسابك. صلاحيات الوحدات بانتظار الاعتماد.'
-        return reply(f'''<b>{u}</b><p>{title}</p><form method=post>{hidden}<label>كلمة مرور جديدة (14–128 حرفًا)<input name=new type=password autocomplete=new-password minlength=14 maxlength=128 required></label><label>تأكيد كلمة المرور<input name=confirm type=password autocomplete=new-password required></label><button>حفظ وتسجيل الخروج</button></form><form method=post>{hidden}<button name=logout value=1>خروج</button></form>''')
+        logout=f'<form method=post>{hidden}<button name=logout value=1>تسجيل الخروج</button></form>'
+        current='' if temp else '<label>كلمة المرور الحالية<input type=password name=current autocomplete=current-password required></label>'
+        form=f'''<form method=post>{hidden}{current}
+        <label>كلمة مرور جديدة (14–128 حرفًا)<input name=new type=password autocomplete=new-password minlength=14 maxlength=128 required></label>
+        <label>تأكيد كلمة المرور<input name=confirm type=password autocomplete=new-password required></label>
+        <button>حفظ ومتابعة</button></form>'''
+        if temp:
+            return reply(f'<b>{u}</b><p>غيّر كلمة المرور المؤقتة مرة واحدة للمتابعة.</p>{form}{logout}')
+        return reply(f'''<h1>الرئيسية</h1><p>الحساب النشط · <b dir=ltr>{u}</b></p>
+        <p>لم تُعتمد صلاحيات وحدات العمل لهذا الحساب بعد.</p>
+        <p><a href="/preview" target="_blank" rel="noopener">استعراض الوحدات ببيانات تجريبية ↗</a></p>
+        <details><summary style="cursor:pointer">تغيير كلمة المرور</summary>{form}</details>{logout}''')
 
 def start():
     os.chdir(Path(__file__).resolve().parent)
@@ -192,3 +206,4 @@ def start():
                 service.serve_forever()
 
 if __name__=='__main__':start()
+
