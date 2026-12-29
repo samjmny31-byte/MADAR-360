@@ -9,7 +9,7 @@ from protection_r54 import tls_context
 
 ROLES = 'lecturer department student guardian audit control dean'.split()
 
-import html,json,re
+import os,html,json,re
 from datetime import date,datetime,timezone,timedelta
 import hashlib,hmac,secrets,time,sqlite3
 from urllib.parse import parse_qs
@@ -19,12 +19,68 @@ from contextlib import closing
 def verifier(password,salt):
     return salt+hashlib.scrypt(password.encode(),salt=salt,n=32768,r=8,p=1,dklen=32,maxmem=67108864)
 
+FIELDS={'course':('مقترحات المقررات','اسم المقرر','الساعات المعتمدة',12),
+        'finance':('طلبات مالية','غرض الطلب','المبلغ بالريال اليمني',999999999),
+        'admin':('المراسلات الإدارية','موضوع المذكرة','مدة الإنجاز بالأيام',365)}
+STAGES={'draft':'مسودة','sent':'بانتظار المراجعة','reviewed':'تمت المراجعة','returned':'معادة للتصحيح'}
+
+def record_action(db,roles,u,ticket,action,f):
+    if u not in roles:return 403
+    _,kind,boss=roles[u]
+    if action=='draft':
+        title=f.get('title',[''])[0].strip()
+        val=f.get('amount',[''])[0].strip()
+        if not 1<=len(title)<=120 or not val.isdecimal() or len(val)>9 or not 1<=int(val)<=FIELDS[kind][3]:return 400
+        if db.execute('select count(*) from staff_records where owner=?',(u,)).fetchone()[0]>=300:return 409
+        cur=db.execute("insert into staff_records values(?,?,?,?,?,null,'draft') on conflict(ticket) do nothing",(ticket,u,kind,title,int(val)))
+        if not cur.rowcount:return 409
+    elif action=='submit' and boss in roles and boss!=u:
+        cur=db.execute("update staff_records set reviewer=?,stage='sent' where ticket=? and owner=? and kind=? and stage='draft'",(boss,ticket,u,kind))
+    elif action in ('reviewed','returned'):
+        row=db.execute("select owner,kind from staff_records where ticket=? and reviewer=? and stage='sent'",(ticket,u)).fetchone()
+        if not row or row[0]==u or row[0] not in roles or roles[row[0]][1:]!=[row[1],u]:return 403
+        cur=db.execute("update staff_records set stage=? where ticket=? and stage='sent'",(action,ticket))
+    else:return 403
+    if not cur.rowcount:return 409
+    db.execute('insert into staff_history(ticket,actor,action) values(?,?,?)',(ticket,u,action))
+    return 0
+
+def workspace(db,roles,u,hidden):
+    if u not in roles:return ''
+    title,kind,boss=roles[u]
+    heading,caption,label,limit=FIELDS[kind]
+    note='الإحالة إلى '+html.escape(roles[boss][0]) if boss in roles else 'حفظ مسودات فقط حتى تحديد مراجع مستقل'
+    output=[f"""<section><h2>{html.escape(title)}</h2><small>بيئة مراجعة · بيانات اختبار فقط · المراجعة لا تنفذ صرفًا أو اعتمادًا رسميًا</small>
+    <h3>{heading}</h3><small>{note}</small>
+    <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+    <label>{caption}<input required name=title maxlength=120></label>
+    <label>{label}<input required type=number name=amount min=1 max={limit}></label>
+    <button name=action value=draft>حفظ مسودة</button></form>"""]
+    for incoming in (True,False):
+        sql="reviewer=? and stage='sent'" if incoming else "owner=?"
+        group=[]
+        for ticket,owner,k,subject,val,reviewer,status in db.execute('select * from staff_records where '+sql+' order by rowid desc',(u,)):
+            if owner not in roles or roles[owner][1]!=k:continue
+            if incoming and (owner==u or roles[owner][2]!=u):continue
+            buttons=''
+            if incoming:
+                buttons='<button name=action value=reviewed>تأكيد المراجعة</button> <button name=action value=returned>إعادة للمرسل</button>'
+            elif status=='draft' and boss in roles:
+                buttons='<button name=action value=submit>إرسال للمراجعة</button>'
+            group.append(f"""<article><b>{html.escape(subject)}</b><small>{html.escape(roles[owner][0])} · {FIELDS[k][2]} {val:,} · {STAGES[status]}</small>
+            <form method=post>{hidden}<input type=hidden name=ticket value="{ticket}">{buttons}</form></article>""")
+        if group:
+            caption='الوارد للمراجعة' if incoming else 'معاملاتي'
+            output.append(f'<h3>{caption} ({len(group)})</h3>'+''.join(group))
+    return ''.join(output)+'</section>'
+
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
     def __init__(self,path,state,seed):
         self.path,self.state=path,state
         self.tokens,self.tries={},{}
         self.failed=False
+        self.roles=json.loads(os.environ.get('MADAR_SCOPES','{}'))
         if not seed:return
         rows=json.loads(seed)
         if set(rows)!={'byc'+str(i) for i in range(1,52)}:raise ValueError('Incomplete roster')
@@ -35,6 +91,8 @@ class Staff:
                 uid text not null references staff_login(uid), ticket text not null,
                 title text not null, due text not null, done integer default 0 not null,
                 primary key(uid,ticket))""")
+            db.execute("create table if not exists staff_records(ticket text primary key,owner text not null,kind text not null,title text not null,amount integer not null,reviewer text,stage text not null,check(owner<>reviewer))")
+            db.execute("create table if not exists staff_history(ticket text,actor text,action text,created text default current_timestamp)")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
             dirty=db.total_changes
         if dirty:state.save()
@@ -53,7 +111,7 @@ class Staff:
                 h.send_header('Set-Cookie','__Host-staff='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
                 h.send_header('Location','/staff' if token else '/login')
             h.end_headers()
-            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}</style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
+            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}section{background:#fffaf0;border:1px solid #dec699;border-radius:16px;padding:16px;margin-block:20px}input{min-width:0}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}</style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
             return True
         if body is not None:
             if len(body)>8192 or h.headers.get_content_type()!='application/x-www-form-urlencoded':return False
@@ -110,7 +168,9 @@ class Staff:
                         elif action in ('finish','reopen'):
                             cur=db.execute('update staff_tasks set done=? where uid=? and ticket=?',(int(action=='finish'),u,ticket))
                             if not cur.rowcount:return reply('المهمة غير متاحة',404)
-                        else:return reply('',400)
+                        else:
+                            err=record_action(db,self.roles,u,ticket,action,f)
+                            if err:return reply('تعذر تنفيذ الإجراء. راجع الحقول وحالة المعاملة. <a href="/staff">عودة</a>',err)
                     if db.total_changes:
                         try:self.state.save()
                         except Exception:
@@ -141,6 +201,8 @@ class Staff:
         <button>حفظ ومتابعة</button></form>'''
         if temp:
             return reply(f'<b>{u}</b><p>غيّر كلمة المرور المؤقتة مرة واحدة للمتابعة.</p>{form}{logout}')
+        with closing(sqlite3.connect(self.path)) as db:
+            panel=workspace(db,self.roles,u,hidden)
         today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
         complete=sum(t[3] for t in tasks)
         late=sum(1 for _,_,due,done in tasks if not done and due and due<today)
@@ -151,8 +213,8 @@ class Staff:
             cards.append(f'''<article><b>{html.escape(title)}</b><small>{status} · {due or 'بدون موعد'}</small>
             <form method=post>{hidden}<input type=hidden name=ticket value="{ticket}"><button name=action value="{action}">{label}</button></form></article>''')
         return reply(f'''<h1>الرئيسية</h1><p>الحساب النشط · <b dir=ltr>{u}</b></p>
-        <h2>مهامي الشخصية</h2>
-        <small>بيئة مراجعة · استخدم بيانات غير حساسة فقط. صلاحيات الوحدات المؤسسية قيد الاعتماد.</small>
+        {panel}<h2>مهامي الشخصية</h2>
+        <small>بيئة مراجعة · استخدم بيانات غير حساسة فقط.</small>
         <p>مفتوحة {len(tasks)-complete} · منها متأخرة {late} · مكتملة {complete}</p>
         <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
         <label>عنوان المهمة<input name=title required maxlength=160></label>
