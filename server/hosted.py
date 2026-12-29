@@ -10,6 +10,8 @@ from protection_r54 import tls_context
 ROLES = 'lecturer department student guardian audit control dean'.split()
 
 import os,html,json,re
+from pathlib import Path
+TEMPLATES=[r['code']+' · '+r['name'] for r in json.loads(Path(__file__).with_name('SOURCE_DATA_R10.json').read_text(encoding='utf8'))['forms']]
 from datetime import date,datetime,timezone,timedelta
 import hashlib,hmac,secrets,time,sqlite3
 from urllib.parse import parse_qs
@@ -93,12 +95,14 @@ class Staff:
                 primary key(uid,ticket))""")
             db.execute("create table if not exists staff_records(ticket text primary key,owner text not null,kind text not null,title text not null,amount integer not null,reviewer text,stage text not null,check(owner<>reviewer))")
             db.execute("create table if not exists staff_history(ticket text,actor text,action text,created text default current_timestamp)")
+            db.execute("create table if not exists staff_docs(ticket text primary key,owner text not null,caption text not null,contents text not null,created text default current_timestamp)")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
             dirty=db.total_changes
         if dirty:state.save()
         print('Staff login ready: 51 independent identities',flush=True)
 
     def handle(self,h,body):
+        dest=''
         def reply(msg='',status=200,token=None):
             h.send_response(status)
             h.send_header('Cache-Control','no-store')
@@ -106,15 +110,48 @@ class Staff:
             h.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
             h.send_header('Strict-Transport-Security','max-age=86400')
             h.send_header('X-Content-Type-Options','nosniff')
-            h.send_header('Referrer-Policy','no-referrer')
+            h.send_header('Referrer-Policy','same-origin')
             if token is not None:
                 h.send_header('Set-Cookie','__Host-staff='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
-                h.send_header('Location','/staff' if token else '/login')
+                h.send_header('Location','/staff'+dest if token else '/login')
             h.end_headers()
-            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}section{background:#fffaf0;border:1px solid #dec699;border-radius:16px;padding:16px;margin-block:20px}input{min-width:0}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}</style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
+            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}section{background:#fffaf0;border:1px solid #dec699;border-radius:16px;padding:16px;margin-block:20px}input{min-width:0}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}*{box-sizing:border-box}
+body:has(.shell){margin:0;max-width:none;padding:0;background:#f7f5ef;color:#342c20;font-size:16px}
+main:has(.shell){background:none;border:0;padding:0}
+main:has(.shell)>h2{display:none}
+.shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
+aside{background:#312617;color:#fff5de;padding:32px 18px}
+aside strong{font-size:28px;color:#f2ce85}
+nav{display:grid;gap:6px;margin:30px 0}
+nav a{color:inherit;padding:11px 14px;border-radius:10px}
+nav a:hover,nav a:focus-visible,nav a.current{background:#f3dba5;color:#372611}
+.shell a{text-decoration:none}
+.surface{padding:clamp(14px,3vw,48px);min-width:0;max-width:1350px;width:100%;margin:auto;margin-top:0}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:18px;margin-bottom:24px;border-bottom:1px solid #dfd5c3}
+header b{color:#77521e}
+.view{background:white;border:1px solid #e6ddce;border-radius:18px;padding:clamp(14px,2.5vw,34px);display:none}
+.view:target,.surface:not(:has(.view:target)) #home{display:block}
+.view:target{scroll-margin-top:115px}
+h1,h2,h3{margin:0 0 12px}
+.metrics,.links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px;margin:20px 0}
+.metrics a,.links a{border:1px solid #e5d6b9;border-radius:14px;padding:16px;background:#fffbf2}
+.metrics b{display:block;font-size:32px}
+.links a{background:#76511f;color:white;text-align:center}
+.shell small{color:#705d40}
+aside small{color:#e9d8b7!important}
+.shell button{width:auto;padding:9px 20px}
+.shell button:hover{background:#50340f}
+textarea,select{width:100%;max-width:100%;border:1px solid #987339;border-radius:10px;padding:10px;font:inherit}
+input,textarea{background:#fffcf7}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+article a,summary{color:#774b0d;font-weight:bold}
+@media(max-width:820px){.shell{display:block}aside{padding:12px 16px}aside strong{font-size:22px}nav{margin:10px 0 0;grid-template-columns:repeat(3,1fr);gap:3px}nav a{text-align:center;padding:7px 2px;font-size:14px}aside form{margin:0}aside button{font-size:13px!important;padding:4px 12px!important}.view:target{scroll-margin-top:260px}}
+@media print{aside,header,button,.links,form{display:none!important}.shell{display:block}.view{border:none}}
+</style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
             return True
         if body is not None:
-            if len(body)>8192 or h.headers.get_content_type()!='application/x-www-form-urlencoded':return False
+            if len(body)>32768:return reply('حجم النص كبير',413)
+            if h.headers.get_content_type()!='application/x-www-form-urlencoded':return False
             try:f=parse_qs(body.decode(),max_num_fields=5)
             except ValueError:return reply('طلب غير صالح',400)
             if any(len(v)!=1 for v in f.values()):return reply('طلب غير صالح',400)
@@ -135,7 +172,8 @@ class Staff:
             key=secrets.token_urlsafe(32)
             self.tokens[key]=(u,now+900,secrets.token_hex(24))
             return reply('',303,key)
-        if h.path!='/staff':return False
+        file=re.fullmatch(r'/staff[?]file=([a-f0-9]{32})',h.path)
+        if h.path!='/staff' and not file:return False
         cookies=SimpleCookie()
         try:cookies.load(h.headers.get('Cookie',''))
         except Exception:return reply('',400)
@@ -144,8 +182,20 @@ class Staff:
         if expiry<=now or self.failed:return reply('',303,'')
         with closing(sqlite3.connect(self.path)) as db:
             proof,temp=db.execute('select proof,temporary from staff_login where uid=?',(u,)).fetchone()
+            if file:
+                if temp or body is not None:return reply('غير متاح',403)
+                row=db.execute('select caption,contents from staff_docs where ticket=? and owner=?',(file[1],u)).fetchone()
+                if not row:return reply('المستند غير متاح',404)
+                h.send_response(200)
+                h.send_header('Content-Type','text/plain; charset=utf-8')
+                h.send_header('Cache-Control','no-store')
+                h.send_header('X-Content-Type-Options','nosniff')
+                h.send_header('Content-Disposition','attachment; filename="MADAR-'+file[1]+'.txt"')
+                h.end_headers()
+                h.wfile.write(('\n\n'.join(row)).encode('utf-8-sig'))
+                return True
             if body is not None:
-                if f.get('csrf')!=[csrf]:return reply('',403)
+                if f.get('csrf')!=[csrf]:return reply('تغيّرت الجلسة. <a href="/staff">تحديث الصفحة</a>',403)
                 if 'logout' in f:
                     self.tokens.pop(key,None)
                     return reply('',303,'')
@@ -155,7 +205,15 @@ class Staff:
                     ticket=f.get('ticket',[''])[0]
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
-                        if action=='add':
+                        dest='#tasks' if action in ('add','finish','reopen') else '#work'
+                        if action=='document':
+                            dest='#files'
+                            title=f.get('title',[''])[0].strip()
+                            content=f.get('contents',[''])[0].strip()
+                            if not 1<=len(title)<=160 or not 1<=len(content)<=1800:return reply('راجع العنوان والنص',400)
+                            if db.execute('select count(*) from staff_docs where owner=?',(u,)).fetchone()[0]>=50:return reply('بلغت حد المستندات',409)
+                            db.execute('insert into staff_docs(ticket,owner,caption,contents) values(?,?,?,?) on conflict(ticket) do nothing',(ticket,u,title,content))
+                        elif action=='add':
                             title=f.get('title',[''])[0].strip()
                             due=f.get('due',[''])[0]
                             try:valid=not due or date.fromisoformat(due).isoformat()==due
@@ -212,17 +270,43 @@ class Staff:
             action,label=('reopen','إعادة فتح') if done else ('finish','إتمام')
             cards.append(f'''<article><b>{html.escape(title)}</b><small>{status} · {due or 'بدون موعد'}</small>
             <form method=post>{hidden}<input type=hidden name=ticket value="{ticket}"><button name=action value="{action}">{label}</button></form></article>''')
-        return reply(f'''<h1>الرئيسية</h1><p>الحساب النشط · <b dir=ltr>{u}</b></p>
-        {panel}<h2>مهامي الشخصية</h2>
-        <small>بيئة مراجعة · استخدم بيانات غير حساسة فقط.</small>
+        role=self.roles.get(u,['حساب موظف'])[0]
+        with closing(sqlite3.connect(self.path)) as db:
+            records=db.execute('select title,amount,kind,stage from staff_records where owner=? order by rowid desc',(u,)).fetchall()
+            docs=db.execute('select ticket,caption,contents,created from staff_docs where owner=? order by rowid desc',(u,)).fetchall()
+        summary=''.join(f'<article>{html.escape(t)} · {FIELDS[k][2]} {n:,} · {STAGES[state]}</article>' for t,n,k,state in records)
+        library=''.join(f'<article><details><summary>{html.escape(t)}</summary><small>{stamp} UTC</small><pre>{html.escape(content)}</pre></details><a href="/staff?file={tid}" download>تنزيل النص ↓</a></article>' for tid,t,content,stamp in docs)
+        options=''.join(f'<option value="{html.escape(t)}"></option>' for t in TEMPLATES)
+        menu=[('home','الرئيسية'),('work','المعاملات'),('tasks','المهام'),('forms','النماذج'),('files','ملفاتي'),('reports','التقارير'),('account','حسابي')]
+        nav=''.join(f'<a href="#{k}">{v}</a>' for k,v in menu)
+        active=''.join(f'.shell:has(#{k}:target) a[href="#{k}"]' + '{background:#f3dba5;color:#372611}' for k,v in menu)
+        return reply(f'''<style>{active}</style><div class=shell><aside><strong>مدار 360</strong><small>كلية بلقيس اليمن</small>
+        <nav>{nav}</nav>{logout}</aside><div class=surface>
+        <header><b>{html.escape(role)} · <bdi>{u}</bdi></b><small>بيئة مراجعة · استخدم بيانات اختبار فقط</small></header>
+        <div class=view id=home><h1>الرئيسية</h1><small>ملخص التكليف الحالي · {today}</small>
+        <div class=metrics><a href="#tasks">مهام مفتوحة<b>{len(tasks)-complete}</b></a><a href="#tasks">متأخرة<b>{late}</b></a><a href="#work">معاملاتي<b>{len(records)}</b></a><a href="#files">ملفاتي<b>{len(docs)}</b></a></div>
+        <h2>آخر المعاملات</h2>{''.join(f'<article>{html.escape(t)} · {STAGES[state]}</article>' for t,n,k,state in records[:4]) or '<p>لا توجد معاملات محفوظة لهذا التكليف.</p>'}
+        <div class=links><a href="#work">معاملة جديدة</a><a href="#forms">إنشاء مستند</a><a href="#tasks">متابعة المهام</a></div>
+        <a href="/preview" target="_blank" rel="noopener">استعراض الوحدات التسع ببيانات تجريبية ↗</a></div>
+        <div class=view id=work>{panel}</div>
+        <div class=view id=tasks><h2>مهامي الشخصية</h2>
         <p>مفتوحة {len(tasks)-complete} · منها متأخرة {late} · مكتملة {complete}</p>
         <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
         <label>عنوان المهمة<input name=title required maxlength=160></label>
         <label>تاريخ الاستحقاق (اختياري)<input type=date name=due></label>
         <button name=action value=add>إضافة مهمة</button></form>
-        {''.join(cards) or '<p>لا توجد مهام بعد.</p>'}
-        <p><a href="/preview" target="_blank" rel="noopener">استعراض الوحدات ببيانات تجريبية ↗</a></p>
-        <details><summary style="cursor:pointer">تغيير كلمة المرور</summary>{form}</details>{logout}''')
+        {''.join(cards) or '<p>لا توجد مهام بعد.</p>'}</div>
+        <div class=view id=forms><h2>مكتبة النماذج</h2><p>اختر عنوانًا من الفهرس أو اكتب عنوانك. يُحفظ المستند النصي في «ملفاتي» لهذا الحساب فقط.</p>
+        <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+        <label>اسم النموذج<input name=title list=catalog required maxlength=160 placeholder="ابحث باسم النموذج"></label><datalist id=catalog>{options}</datalist>
+        <label>نص المستند<textarea name=contents rows=8 maxlength=1800 required placeholder="الجهة المعنية، الموضوع، التفاصيل، المطلوب"></textarea></label>
+        <button name=action value=document>حفظ في ملفاتي</button></form>
+        <details><summary>الفهرس · {len(TEMPLATES)}</summary>{''.join('<article>'+html.escape(t)+'</article>' for t in TEMPLATES)}</details></div>
+        <div class=view id=files><h2>ملفاتي</h2><a href="#forms">إنشاء مستند جديد</a>{library or '<p>لم تحفظ أي مستند هنا بعد.</p>'}</div>
+        <div class=view id=reports><h2>تقرير التكليف</h2><p>المهام المكتملة {complete} من {len(tasks)} · المتأخرة {late}</p>
+        <h3>سجل المعاملات</h3>{summary or 'لا توجد معاملات.'}</div>
+        <div class=view id=account><h2>إعدادات الحساب</h2><details><summary>تغيير كلمة المرور</summary>{form}</details>{logout}</div>
+        </div></div>''')
 
 def start():
     os.chdir(Path(__file__).resolve().parent)
@@ -291,7 +375,7 @@ def start():
                         headers['Content-Type']=self.headers.get('Content-Type','')
                         for k in self.headers:
                             if k.lower().startswith(('x-csrf','x-madar-')):headers[k]=self.headers[k]
-                    if staff and self.path in ('/staff','/login') and staff.handle(self,body):return
+                    if staff and (self.path in ('/staff','/login') or self.path.startswith('/staff?file=')) and staff.handle(self,body):return
                     c=http.client.HTTPSConnection('127.0.0.1',inner.server_port,context=ctx,timeout=20)
                     try:
                         c.request(self.command,self.path,body,headers)
