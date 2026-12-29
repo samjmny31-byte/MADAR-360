@@ -21,7 +21,9 @@ class State:
                       {'apikey':self.api,'Content-Type':'application/json'})
             r=c.getresponse()
             if r.status!=200:raise RuntimeError('State service HTTP '+str(r.status))
-            return json.loads(r.read(17000000))
+            payload=r.read(33554433)
+            if len(payload)>33554432:raise RuntimeError("Snapshot response exceeds 32 MiB")
+            return json.loads(payload)
         finally:c.close()
 
     @staticmethod
@@ -54,6 +56,7 @@ class State:
         backup(self.root/'data',self.path,self.key)
         sealed=base64.b64encode(self.path.read_bytes()).decode('ascii')
         self.path.unlink()
+        if len(sealed)>33554432-65536:raise RuntimeError("Snapshot exceeds restore budget")
         expected=self.version+1
         try:
             row=self.rpc(expected=self.version,sealed=sealed)
@@ -66,3 +69,4 @@ class State:
         if self.revision(row)!=expected:raise RuntimeError('State conflict')
         self.version=expected
         self.ready=True
+
