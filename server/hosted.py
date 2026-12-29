@@ -9,6 +9,8 @@ from protection_r54 import tls_context
 
 ROLES = 'lecturer department student guardian audit control dean'.split()
 
+import html,json,re
+from datetime import date,datetime,timezone,timedelta
 import hashlib,hmac,secrets,time,sqlite3
 from urllib.parse import parse_qs
 from http.cookies import SimpleCookie
@@ -29,6 +31,10 @@ class Staff:
         with closing(sqlite3.connect(path)) as db,db:
             db.execute('begin immediate')
             db.execute('create table if not exists staff_login(uid text primary key, proof blob not null check(length(proof)=48), temporary integer not null)')
+            db.execute("""CREATE TABLE IF NOT EXISTS staff_tasks(
+                uid text not null references staff_login(uid), ticket text not null,
+                title text not null, due text not null, done integer default 0 not null,
+                primary key(uid,ticket))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
             dirty=db.total_changes
         if dirty:state.save()
@@ -40,16 +46,20 @@ class Staff:
             h.send_header('Cache-Control','no-store')
             h.send_header('Content-Type','text/html; charset=utf-8')
             h.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            h.send_header('Strict-Transport-Security','max-age=86400')
+            h.send_header('X-Content-Type-Options','nosniff')
+            h.send_header('Referrer-Policy','no-referrer')
             if token is not None:
                 h.send_header('Set-Cookie','__Host-staff='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
                 h.send_header('Location','/staff' if token else '/login')
             h.end_headers()
-            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:460px}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}</style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
+            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}</style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
             return True
         if body is not None:
             if len(body)>8192 or h.headers.get_content_type()!='application/x-www-form-urlencoded':return False
             try:f=parse_qs(body.decode(),max_num_fields=5)
-            except ValueError:return False
+            except ValueError:return reply('طلب غير صالح',400)
+            if any(len(v)!=1 for v in f.values()):return reply('طلب غير صالح',400)
         now=time.monotonic()
         if h.path=='/login' and body is not None:
             u=f.get('user',[''])[0].strip().lower()
@@ -81,6 +91,32 @@ class Staff:
                 if 'logout' in f:
                     self.tokens.pop(key,None)
                     return reply('',303,'')
+                if 'action' in f:
+                    if temp:return reply('غيّر كلمة المرور أولًا',403)
+                    action=f['action'][0]
+                    ticket=f.get('ticket',[''])[0]
+                    if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
+                    with db:
+                        if action=='add':
+                            title=f.get('title',[''])[0].strip()
+                            due=f.get('due',[''])[0]
+                            try:valid=not due or date.fromisoformat(due).isoformat()==due
+                            except ValueError:valid=False
+                            if not 1<=len(title)<=160 or not valid:
+                                return reply('تحقق من العنوان والتاريخ. <a href="/staff">عودة</a>',400)
+                            if db.execute('select count(*) from staff_tasks where uid=?',(u,)).fetchone()[0]>=500:
+                                return reply('بلغت الحد المتاح للمهام. <a href="/staff">عودة</a>',409)
+                            db.execute('insert into staff_tasks(uid,ticket,title,due) values(?,?,?,?) on conflict(uid,ticket) do nothing',(u,ticket,title,due))
+                        elif action in ('finish','reopen'):
+                            cur=db.execute('update staff_tasks set done=? where uid=? and ticket=?',(int(action=='finish'),u,ticket))
+                            if not cur.rowcount:return reply('المهمة غير متاحة',404)
+                        else:return reply('',400)
+                    if db.total_changes:
+                        try:self.state.save()
+                        except Exception:
+                            self.failed=True
+                            return reply('تعذر تأكيد الحفظ. توقفت الكتابة لحماية البيانات.',503)
+                    return reply('',303,key)
                 if not temp and not hmac.compare_digest(proof,verifier(f.get('current',[''])[0],proof[:16])):
                     return reply('تحقق من كلمة المرور الحالية. <a href="/staff">عودة</a>',400)
                 pw=f.get('new',[''])[0]
@@ -95,6 +131,7 @@ class Staff:
                 fresh=secrets.token_urlsafe(32)
                 self.tokens[fresh]=(u,now+900,secrets.token_hex(24))
                 return reply('',303,fresh)
+            tasks=[] if temp else db.execute("select ticket,title,due,done from staff_tasks where uid=? order by done,due='',due,rowid desc",(u,)).fetchall()
         hidden=f'<input type=hidden name=csrf value="{csrf}">'
         logout=f'<form method=post>{hidden}<button name=logout value=1>تسجيل الخروج</button></form>'
         current='' if temp else '<label>كلمة المرور الحالية<input type=password name=current autocomplete=current-password required></label>'
@@ -104,8 +141,24 @@ class Staff:
         <button>حفظ ومتابعة</button></form>'''
         if temp:
             return reply(f'<b>{u}</b><p>غيّر كلمة المرور المؤقتة مرة واحدة للمتابعة.</p>{form}{logout}')
+        today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+        complete=sum(t[3] for t in tasks)
+        late=sum(1 for _,_,due,done in tasks if not done and due and due<today)
+        cards=[]
+        for ticket,title,due,done in tasks:
+            status='مكتملة' if done else 'متأخرة' if due and due<today else 'مفتوحة'
+            action,label=('reopen','إعادة فتح') if done else ('finish','إتمام')
+            cards.append(f'''<article><b>{html.escape(title)}</b><small>{status} · {due or 'بدون موعد'}</small>
+            <form method=post>{hidden}<input type=hidden name=ticket value="{ticket}"><button name=action value="{action}">{label}</button></form></article>''')
         return reply(f'''<h1>الرئيسية</h1><p>الحساب النشط · <b dir=ltr>{u}</b></p>
-        <p>لم تُعتمد صلاحيات وحدات العمل لهذا الحساب بعد.</p>
+        <h2>مهامي الشخصية</h2>
+        <small>بيئة مراجعة · استخدم بيانات غير حساسة فقط. صلاحيات الوحدات المؤسسية قيد الاعتماد.</small>
+        <p>مفتوحة {len(tasks)-complete} · منها متأخرة {late} · مكتملة {complete}</p>
+        <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+        <label>عنوان المهمة<input name=title required maxlength=160></label>
+        <label>تاريخ الاستحقاق (اختياري)<input type=date name=due></label>
+        <button name=action value=add>إضافة مهمة</button></form>
+        {''.join(cards) or '<p>لا توجد مهام بعد.</p>'}
         <p><a href="/preview" target="_blank" rel="noopener">استعراض الوحدات ببيانات تجريبية ↗</a></p>
         <details><summary style="cursor:pointer">تغيير كلمة المرور</summary>{form}</details>{logout}''')
 
