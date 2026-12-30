@@ -577,6 +577,7 @@ def adm_init(db):
 
 def adm_status(db,row):
     st,y,p,track,level,docs,photos,rev,stage=row
+    docs=docs or ''
     plan=db.execute('select gross,grant_pct,net from tuition_demo where student=? and yr=?',(st,y)).fetchone()
     missing=[label for k,label in ADM_DOCS.items() if (k not in ('grant','transfer') or (k=='grant' and plan and plan[1]) or (k=='transfer' and track!='first')) and k not in docs.split(',')]
     if photos<8:missing.append('الصور '+str(photos)+'/8')
@@ -635,6 +636,7 @@ def adm_view(db,u,hidden):
     labels={'create':'فتح الملف','docs':'مراجعة الوثائق','approve':'اعتماد تجريبي','register':'سداد التسجيل','card':'تسليم البطاقة'}
     for row in db.execute('select * from adm_trial order by rowid desc'):
         st,y,p,tr,l,docs,photos,rev,state=row
+        docs=docs or ''
         missing,plan=adm_status(db,row)
         status='تم تسليم البطاقة' if state=='card' else 'معتمد تجريبيًا' if state=='approved' else 'ينقص الملف · '+'، '.join(missing) if missing else 'جاهز للمراجعة'
         out.append(f'<article><b>{st} · {y}/{y+1} · {ADM_PROGRAMS[p][0]}</b><p>{ADM_PATHS[tr]} · مستوى {l} · {status}</p>')
@@ -813,7 +815,7 @@ def study_view(db,u,hidden):
         return f'<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}"><input type=hidden name=action value=study><input type=hidden name=op value={op}><input type=hidden name=course value={cid}>'
     def opts(items):return ''.join(f'<option value="{k}">{html.escape(v)}</option>' for k,v in items)
     def time_label(m):return f'{m//60:02d}:{m%60:02d}'
-    out=['<h2>الملف الأكاديمي</h2><small>بيانات اختبار فقط · تسجيل الحضور مستقل عن دخول بوابة الكلية · الدرجات غير منشورة</small>']
+    out=['<h2>الملف الأكاديمي</h2><small>بيانات اختبار فقط · تسجيل الحضور مستقل عن دخول بوابة الكلية · تظهر للطالب النتائج المعتمدة فقط</small>']
     if u=='byc22':
         out.append('<details><summary>إضافة مقرر للخطة</summary>'+form('course')+f"""
         <label>بداية العام الدراسي<input required name=yr type=number min=2000 max=2099></label>
@@ -823,7 +825,7 @@ def study_view(db,u,hidden):
         <label>رمز المقرر<input name=code required placeholder="IT-101"></label>
         <label>اسم المقرر<input name=title maxlength=90 required></label>
         <label>الساعات المعتمدة<input type=number name=credits min=1 max=12 required></label>
-        <label>رمز المحاضر<input name=teacher placeholder="LE-001" required></label>
+        <label>رمز المحاضر · استخدم رمزًا مستقلًا لكل تكليف منفصل<input name=teacher placeholder="LE-001" required></label>
         <button>حفظ المقرر</button></form></details>""")
     courses=db.execute('select * from study_course order by yr desc,program,lvl,term,code').fetchall()
     if not courses:out.append('<p>لا توجد مقررات. تبدأ الخطة من حساب الشؤون الأكاديمية.</p>')
@@ -890,7 +892,7 @@ def exam_save(db,u,t,f):
     db.execute('update exam_trial set stage=?,rev=rev+1 where course=?',(status if op=='correct' else op,cid))
 
 def exam_view(db,u,hidden):
-    out=['<h2>الاختبارات والنتائج</h2><small>اختبار نهائي واحد لكل مقرر · مراجعة داخلية دون نشر للطلاب</small>']
+    out=['<h2>الاختبارات والنتائج</h2><small>اختبار نهائي واحد لكل مقرر · تظهر النتيجة للطالب بعد اعتماد العمادة في بيئة المراجعة</small>']
     for cid,code,title,yr,term,p,l,day,start,end,room,status,rev in db.execute("""select c.id,c.code,c.title,c.yr,c.term,c.program,c.lvl,x.day,x.start,x.finish,x.room,e.stage,e.rev
         from study_course c left join exam_trial e on e.course=c.id left join study_class x on x.id=e.lesson order by c.yr desc,x.day,x.start"""):
         def form(action):
@@ -918,11 +920,446 @@ def exam_view(db,u,hidden):
         out.append('</article>')
     return ''.join(out) if len(out)>1 else out[0]+'<p>لا توجد مقررات متاحة لهذه المرحلة.</p>'
 
+# The campus portals share trial records, not staff authentication or legacy roles.
+def campus_fonts():
+    import base64
+    asset=Path(__file__).with_name('tajawal.json')
+    if not asset.is_file():return {}
+    data=json.loads(asset.read_text(encoding='utf8'))
+    return {f'/assets/tajawal-{w}.woff2':base64.b64decode(data[w],validate=True) for w in ('400','700')}
+
+CAMPUS_FONTS=campus_fonts()
+
+def campus_init(db):
+    db.execute("""create table if not exists campus_login(
+        code text not null,yr integer not null,proof blob,phase text not null
+        check(phase in ('invite','active','off')),expires integer not null,
+        rev integer not null,primary key(code,yr))""")
+    db.execute("""create table if not exists campus_events(
+        ticket text primary key,code text,yr integer,actor text,op text,
+        stamp text default(datetime('now','+3 hours')))""")
+    db.execute('create index if not exists campus_teacher on study_course(teacher,yr)')
+    db.execute('create index if not exists campus_students on study_roster(student,course)')
+    db.execute('create index if not exists campus_lessons on study_class(course,day,start)')
+
+def campus_eligible(db,code,yr):
+    if code.startswith('ST-'):
+        return db.execute("select program,level from adm_trial where student=? and yr=? and stage in ('approved','card')",(code,yr)).fetchone()
+    return db.execute('select 1 from study_course where teacher=? and yr=? limit 1',(code,yr)).fetchone()
+
+def campus_page(inner):
+    return '''<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>مدار 360 | البوابة الأكاديمية</title>
+<style>
+@font-face{font-family:Tajawal;font-weight:400;font-style:normal;font-display:swap;src:url("/assets/tajawal-400.woff2") format("woff2")}@font-face{font-family:Tajawal;font-weight:700;font-style:normal;font-display:swap;src:url("/assets/tajawal-700.woff2") format("woff2")}
+*{box-sizing:border-box}
+:root{--ink:#302315;--gold:#79511d;--line:#e6dac4;--paper:#fffdf8}
+body{margin:0;font:17px/1.7 Tajawal,"Segoe UI",Tahoma,Arial,sans-serif;color:var(--ink);background:#f7f4ec;overflow-wrap:anywhere}
+main,.brand{width:min(1032px,94%);margin:auto}
+main{padding:22px 0 48px}
+header{background:#302416;color:#f9e6c4;border-bottom:4px solid #bd9143}
+.brand,nav,.pair,.item,.mast{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.brand{padding:12px 0}.brand b{font-size:24px;color:#f9d591}.brand a{color:inherit}
+h1,h2,h3,p{margin:0 0 8px}h1{font-size:clamp(24px,4vw,33px)}h2{font-size:22px}
+a,summary{color:var(--gold);font-weight:bold;text-underline-offset:4px;cursor:pointer}
+small,.hint{color:#715d42;font-size:15px;display:block}.brand small{color:#f6e8d1}
+section,.tile,nav{border-radius:16px;border:1px solid var(--line);padding:clamp(14px,3vw,26px);background:white;margin:14px 0;scroll-margin-top:12px}
+section:target,details:target{outline:2px solid #b98c41}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px}
+.tile{padding:14px 18px;margin:0;background:var(--paper)}.tile b{display:block;font-size:25px;color:#694513;font-variant-numeric:tabular-nums}
+.item{padding:13px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+nav{padding:12px 16px;justify-content:flex-start;gap:10px 22px}
+nav a{text-decoration:none}.pill{background:#f7eed9;padding:4px 12px;border-radius:8px;font-weight:600;color:#644317}
+.note{background:#ffefc9;border-inline-start:4px solid #b48433;padding:10px 16px;border-radius:10px;margin:10px 0}
+.error{color:#882c22;background:#fce9df;padding:10px}
+button,input,select{padding:11px 14px;font:inherit;min-height:44px;border-radius:10px;border:1px solid #a48351;max-width:100%}
+button{color:white;background:#75501f;cursor:pointer;font-weight:bold;border-color:#75501f}
+button:hover{background:#52330f}input{width:100%;background:var(--paper)}label{display:block;margin:10px 0}
+:focus-visible{outline:3px solid #9a6517;outline-offset:3px}details{margin:12px 0;padding:10px 0}
+.login{max-width:540px;margin:12px auto}.login button{width:100%;margin-top:10px}
+bdi{font-variant-numeric:tabular-nums;unicode-bidi:isolate;direction:ltr}
+@media(max-width:580px){body{font-size:16px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tile{padding:10px}.tile b{font-size:21px}.brand b{font-size:21px}.brand small{font-size:13px}nav{gap:10px 16px}main{padding:12px 0}.item{gap:8px}select{padding:8px}}
+@media print{body{font:12pt/1.5 Tajawal,Tahoma,sans-serif;background:white}header,.brand b,.brand small{background:white;color:#302315}nav,button,form,.brand a,summary{display:none}section,.tile{margin:6px 0;padding:10px}.item,.tiles,h2{break-inside:avoid}h2{break-after:avoid}main,.brand{width:100%}}
+</style></head><body><header><div class="brand"><div><b>مدار 360</b><small>كلية بلقيس اليمن للعلوم الصحية والتكنولوجيا</small></div><a href="/login">دخول الموظفين</a></div></header><main>'''+inner+'</main></body></html>'
+
+def campus_login_page(msg=''):
+    return '''<section class="login"><h1>بوابة الطالب والمحاضر</h1>
+    <div class="note">بيئة مراجعة · استخدم بيانات اختبار فقط</div>'''+('<p role="alert" class="error">'+html.escape(msg)+'</p>' if msg else '')+'''
+    <form method="post" action="/campus"><label>اسم المستخدم مع السنة<input dir="ltr" name="user" placeholder="ST-000-2026" maxlength="16" autocomplete="username" required></label>
+    <label>كلمة المرور<input dir="ltr" type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
+    <button name="op" value="login">تسجيل الدخول</button></form>
+    <details id="activate"><summary>أول دخول أو إعادة تفعيل الحساب</summary>
+    <p class="hint">يستلم الطالب رمز التفعيل من القبول والتسجيل، والمحاضر من الشؤون الأكاديمية. تنتهي صلاحيته بعد 30 دقيقة.</p>
+    <form method="post" action="/campus"><label>اسم المستخدم مع السنة<input dir="ltr" name="user" maxlength="16" autocomplete="username" required></label>
+    <label>رمز التفعيل<input dir="ltr" name="password" type="password" autocomplete="one-time-code" maxlength="128" required></label>
+    <label>كلمة مرور جديدة من 14 إلى 128 حرفًا<input dir="ltr" type="password" name="new" minlength="14" maxlength="128" autocomplete="new-password" required></label>
+    <label>تأكيد كلمة المرور<input dir="ltr" type="password" name="confirm" maxlength="128" autocomplete="new-password" required></label>
+    <button name="op" value="activate">تفعيل ودخول</button></form></details>
+    <h2>استعراض دون حساب</h2><small>أمثلة ثابتة ومنفصلة عن سجلات الكلية</small>
+    <nav><a href="/campus/tour">جولة في 9 أدوار</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>
+    <a href="/campus/tour/download" download>تنزيل الجولة لعرضها دون إنترنت</a></section>'''
+
+def campus_tiles(items):
+    return '<div class="tiles">'+''.join(f'<div class="tile"><small>{k}</small><b>{v}</b></div>' for k,v in items)+'</div>'
+
+def campus_fees(db,code,yr):
+    plan=db.execute('select gross,grant_pct,net,parts from tuition_demo where student=? and yr=?',(code,yr)).fetchone()
+    registration=db.execute('select receipt,amount,stamp from adm_registration where student=? and yr=?',(code,yr)).fetchone()
+    out=['<section id="statement"><h2>كشف الحساب</h2><p class="hint">جميع المبالغ بالريال اليمني · رسوم التسجيل مستقلة عن الأقساط الدراسية</p>']
+    if plan:
+        gross,pct,net,parts=plan
+        payments=db.execute('select source,amount,stamp from receipts_demo where student=? and yr=? order by id desc',(code,yr)).fetchall()
+        paid=sum(row[1] for row in payments)
+        out.append(campus_tiles([('الرسم السنوي',f'{gross:,}'),('المنحة',f'{pct}%'),('الصافي',f'{net:,}'),('المسدد للدراسة',f'{paid:,}'),('المتبقي',f'{net-paid:,}')]))
+        if net:
+            out.append(f'<details><summary>توزيع الأقساط · {parts}</summary>')
+            base,extra=divmod(net,parts)
+            remaining=paid
+            for i in range(parts):
+                due=base+int(i<extra)
+                applied=min(remaining,due)
+                remaining-=applied
+                out.append(f'<div class="item"><b>القسط {i+1} · {due:,}</b><span>المسدد {applied:,} · المتبقي {due-applied:,}</span></div>')
+            out.append('</details>')
+        else:out.append('<p>منحة كاملة</p>')
+        out.append('<h3>سندات الدراسة</h3>')
+        for ref,amount,stamp in payments:
+            out.append(f'<div class="item"><div><bdi>{html.escape(ref)}</bdi><small>{html.escape(stamp)}</small></div><b>{amount:,}</b></div>')
+        if not payments:out.append('<p>لم تسجّل دفعات دراسية.</p>')
+    else:out.append('<p>لم تُحدّد الخطة المالية لهذا العام.</p>')
+    if registration:
+        ref,amount,stamp=registration
+        out.append(f'<div class="item"><div>سند التسجيل · <bdi>{html.escape(ref)}</bdi><small>{html.escape(stamp)}</small></div><b>{amount:,}</b></div>')
+    else:out.append('<small>لا يوجد سند تسجيل لهذا العام.</small>')
+    return ''.join(out)+'</section>'
+
+def campus_class_list(db,cid,lesson):
+    return db.execute("""select r.student,m.status from study_roster r join study_course c on c.id=r.course
+        join adm_trial a on a.student=r.student and a.yr=c.yr and a.program=c.program and a.level=c.lvl
+        left join study_mark m on m.student=r.student and m.lesson=?
+        where r.course=? and a.stage in ('approved','card') order by r.student""",(lesson,cid)).fetchall()
+
+def campus_register(db,cid,lesson,hidden):
+    rows=campus_class_list(db,cid,lesson)
+    total=len(rows)
+    if not total:return f'<small id="l{lesson}">لا يوجد طلاب مسجلون.</small>'
+    marked=sum(v is not None for _,v in rows)
+    count=lambda name:sum(v==name for _,v in rows)
+    out=[f'<details open id="l{lesson}"><summary>كشف الحضور · رُصد {marked} من {total}</summary>',
+         f'<p>حاضر {count("حاضر")} · غائب {count("غائب")} · بعذر {count("بعذر")} · لم يُرصد {total-marked}</p>']
+    for i in range(0,total,80):
+        group=rows[i:i+80]
+        editing=bool(hidden) and any(v is None for _,v in group)
+        if editing:
+            out.append(f'<form method="post" action="/campus">{hidden}<input type="hidden" name="ticket" value="{secrets.token_hex(16)}"><input type="hidden" name="lesson" value="{lesson}">')
+        for st,status in group:
+            val=html.escape(status or 'لم يُرصد')
+            if not status and editing:
+                val=f'<select aria-label="حالة {st}" name="mark_{st}"><option value="">لم يُرصد</option><option>حاضر</option><option>غائب</option><option>بعذر</option></select>'
+            out.append(f'<div class="item"><bdi>{st}</bdi>{val}</div>')
+        if editing:out.append('<small>تُحفظ الحالات المحددة فقط. راجعها قبل الحفظ، لا يمكن استبدالها من هنا.</small><button name="op" value="mark">حفظ الحضور</button></form>')
+    return ''.join(out)+'</details>'
+
+def campus_view(db,code,yr,hidden,selected_lesson=None):
+    student=code.startswith('ST-')
+    info=campus_eligible(db,code,yr)
+    if not info:return '<p>لا يوجد تكليف أو تسجيل ساري لهذا العام.</p>'
+    if student:
+        scope="""join study_roster r on r.course=c.id where r.student=? and c.yr=? and c.program=? and c.lvl=?"""
+        args=(code,yr,*info)
+        label='الطالب'
+        sub=html.escape(ADM_PROGRAMS[info[0]][0])+f' · المستوى {info[1]}'
+    else:
+        scope='where c.teacher=? and c.yr=?'
+        args=(code,yr)
+        label='المحاضر'
+        sub='المقررات المسندة إليك'
+    courses=db.execute('select c.id,c.code,c.title,c.credits,c.term,c.program,c.lvl from study_course c '+scope+' order by c.term,c.code',args).fetchall()
+    schedule=db.execute("""select x.id,x.course,x.day,x.start,x.finish,x.room,e.lesson
+        from study_class x join study_course c on c.id=x.course left join exam_trial e on e.lesson=x.id """+scope+' order by x.day,x.start,x.id',args).fetchall()
+    titles={i:html.escape(name)+' · <bdi>'+html.escape(k)+'</bdi>' for i,k,name,*_ in courses}
+    now=datetime.now(timezone(timedelta(hours=3)))
+    clock=(now.date().isoformat(),now.hour*60+now.minute)
+    out=[f'<div class="mast"><div><h1>بوابة {label}</h1><bdi>{code}-{yr}</bdi> · {sub} · <bdi>{yr} / {yr+1}</bdi></div>']
+    if hidden:
+        out.append(f'<form method="post" action="/campus">{hidden}<button name="op" value="logout">تسجيل الخروج</button></form></div><p class="note">بيئة مراجعة · بيانات اختبار فقط</p>')
+    else:
+        out.append('</div><p class="note">عرض توضيحي للقراءة فقط · جميع السجلات افتراضية</p><nav><a href="/campus">تسجيل الدخول</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>')
+    out.append('<nav><a href="#timetable">الجدول والحضور</a><a href="#courses">المقررات'+(' والنتائج</a><a href="#statement">كشف الحساب' if student else '')+'</a></nav>')
+    marks=dict(db.execute("""select m.lesson,m.status from study_mark m join study_class x on x.id=m.lesson
+        join study_course c on c.id=x.course where m.student=? and c.yr=?""",(code,yr))) if student else {}
+    lectures=[lid for lid,_,day,start,_,_,exam in schedule if not exam and (day,start)<=clock]
+    metrics=[('المقررات',len(courses)),('المحاضرات التي بدأت',len(lectures))]
+    if student:
+        for status in ('حاضر','غائب','بعذر',None):
+            metrics.append((status or 'لم يُرصد',sum(marks.get(lid)==status for lid in lectures)))
+    else:metrics.extend([('المحاضرات القادمة',sum(not e and (d,s)>clock for _,_,d,s,_,_,e in schedule)),('الاختبارات',sum(bool(row[-1]) for row in schedule))])
+    out.append(campus_tiles(metrics))
+    out.append('<section id="timetable"><h2>الجدول والحضور</h2><small>بتوقيت صنعاء · الحضور الدراسي مستقل عن حركة بوابة الكلية</small>')
+    if not schedule:out.append('<p>لم تُجدول محاضرات أو اختبارات حتى الآن.</p>')
+    for upcoming,heading in [(True,'القادمة والجارية'),(False,'السابقة')]:
+        selected=[s for s in schedule if ((s[2],s[4])>clock)==upcoming]
+        if not selected:continue
+        out.append('<h3>'+heading+'</h3>')
+        for lid,cid,day,start,end,room,exam in (selected if upcoming else reversed(selected)):
+            started=(day,start)<=clock
+            tag='اختبار' if exam else 'محاضرة'
+            if not exam and student:tag+=' · '+(html.escape(marks.get(lid,'لم يُرصد')) if started else 'لم تبدأ')
+            out.append(f'<div class="item"><div><b>{titles[cid]}</b><small><bdi>{day} · {start//60:02d}:{start%60:02d} – {end//60:02d}:{end%60:02d}</bdi> · قاعة <bdi>{html.escape(room)}</bdi></small></div><span class="pill">{tag}</span></div>')
+            if not exam and started and not student:
+                if not hidden or selected_lesson==lid:
+                    out.append(campus_register(db,cid,lid,hidden))
+                else:
+                    out.append(f'<a href="/campus?lesson={lid}#l{lid}">فتح كشف الحضور</a>')
+    out.append('</section><section id="courses"><h2>'+('المقررات والنتائج المعتمدة' if student else 'مقرراتي')+'</h2>')
+    if not courses:out.append('<p>لا توجد مقررات مسجلة لهذا العام.</p>')
+    if student:
+        grades=dict(db.execute("""select s.course,s.score from study_score s join exam_trial e on e.course=s.course and e.stage='approve'
+            join study_course c on c.id=s.course where s.student=? and c.yr=?""",(code,yr)))
+    weighted=units=approved=0
+    for cid,k,title,credit,term,p,lvl in courses:
+        if student:
+            if cid in grades:
+                score=grades[cid]
+                approved+=1
+                weighted+=credit*score
+                units+=credit
+                note=f'<bdi>{score} / 100</bdi>'
+            else:note='بانتظار الاعتماد'
+        else:note=f'{html.escape(ADM_PROGRAMS[p][0])} · المستوى {lvl}'
+        out.append(f'<div class="item"><div><b>{titles[cid]}</b><small>الفصل {term} · الساعات {credit}</small></div><span class="pill">{note}</span></div>')
+    if student and courses:
+        if approved==len(courses) and units:out.append(f'<p>المتوسط الموزون بالساعات لهذا العام · <bdi>{weighted/units:.2f}%</bdi></p>')
+        else:out.append('<small>يظهر المتوسط الموزون بعد اعتماد جميع نتائج العام.</small>')
+    out.append('</section>')
+    if student:out.append(campus_fees(db,code,yr))
+    return ''.join(out)
+
+def campus_admin_view(db,u,hidden):
+    if u=='byc33':
+        title='الطلاب'
+        source="select student as code,yr from adm_trial where stage in ('approved','card')"
+        empty='تظهر هنا ملفات الطلاب بعد اعتماد القبول.'
+    elif u=='byc22':
+        title='المحاضرين'
+        source="select distinct teacher as code,yr from study_course"
+        empty='أضف مقررًا برمز المحاضر أولًا.'
+    else:return ''
+    out=[f'<h2>حسابات {title}</h2><p>لكل رمز حساب مستقل لكل عام دراسي. تحقّق من هوية المستلم قبل تسليم الرمز. إعادة الإصدار توقف الجلسة وكلمة المرور السابقتين.</p><a href="/campus" target="_blank" rel="noopener">فتح البوابة الأكاديمية ↗</a>']
+    rows=db.execute('select code,yr,phase,expires,rev from ('+source+') left join campus_login using(code,yr) order by yr desc,code').fetchall()
+    if u=='byc22':out.append('<p>تجمع البوابة مقررات رمز المحاضر الواحد للسنة نفسها. استخدم رمزًا مستقلًا لكل تكليف منفصل.</p>')
+    if not rows:out.append('<p>'+empty+'</p>')
+    for code,yr,phase,expires,rev in rows:
+        state={None:'غير مفعّل','off':'موقوف','active':'نشط','invite':'بانتظار التفعيل'}.get(phase,'')
+        if phase=='invite' and expires<=time.time():state='انتهت صلاحية الرمز'
+        login=f'{code}-{yr}'
+        start=f'<form method="post">{hidden}<input type="hidden" name="action" value="campus"><input type="hidden" name="ticket" value="{secrets.token_hex(16)}"><input type="hidden" name="user" value="{login}"><input type="hidden" name="rev" value="{rev or 0}">'
+        out.append(f'<article><bdi>{login}</bdi> · {state}')
+        if phase in ('active','invite'):
+            out.append(f'<details><summary>إدارة الوصول</summary>{start}<button name="op" value="issue">إعادة إصدار وإلغاء الدخول السابق</button> <button name="op" value="revoke">إيقاف الحساب</button></form></details>')
+        else:out.append(start+'<button name="op" value="issue">إصدار رمز تفعيل</button></form>')
+        out.append('</article>')
+    return ''.join(out)
+
+CAMPUS_ID=re.compile(r'(ST-[0-9]{3,8}|LE-[0-9]{3,8})-(20[0-9]{2})')
+def campus_issue(db,u,ticket,f):
+    login=f.get('user',[''])[0]
+    match=CAMPUS_ID.fullmatch(login)
+    op=f.get('op',[''])[0]
+    if not match or op not in ('issue','revoke'):return 'تحقق من الإجراء والحساب.',None
+    code,y=match.groups()
+    yr=int(y)
+    if u!=('byc33' if code.startswith('ST-') else 'byc22') or not campus_eligible(db,code,yr):
+        return 'الحساب خارج تكليفك أو غير مؤهل.',None
+    row=db.execute('select rev,phase from campus_login where code=? and yr=?',(code,yr)).fetchone()
+    rev=row[0] if row else 0
+    if f.get('rev')!=[str(rev)] or db.execute('select 1 from campus_events where ticket=?',(ticket,)).fetchone():
+        return 'تم تنفيذ الطلب أو تغيرت حالة الحساب. حدّث الصفحة.',None
+    if op=='revoke' and (not row or row[1]=='off'):return 'لا يوجد حساب نشط.',None
+    secret=secrets.token_urlsafe(18) if op=='issue' else None
+    proof=verifier(secret,secrets.token_bytes(16)) if secret else None
+    db.execute("""insert into campus_login values(?,?,?,?,?,?) on conflict(code,yr) do update set
+        proof=excluded.proof,phase=excluded.phase,expires=excluded.expires,rev=excluded.rev""",
+        (code,yr,proof,'invite' if secret else 'off',int(time.time())+1800 if secret else 0,rev+1))
+    db.execute('insert into campus_events(ticket,code,yr,actor,op) values(?,?,?,?,?)',(ticket,code,yr,u,op))
+    return None,(login,secret)
+
+def campus_mark(db,code,yr,f):
+    ticket=f.get('ticket',[''])[0]
+    raw=f.get('lesson',[''])[0]
+    if not code.startswith('LE-') or not re.fullmatch('[0-9]{1,10}',raw) or not re.fullmatch('[a-f0-9]{32}',ticket):
+        return 'تحقق من التكليف والمحاضرة.'
+    lesson=int(raw)
+    row=db.execute("""select c.id,x.day,x.start from study_class x join study_course c on c.id=x.course
+        where x.id=? and c.teacher=? and c.yr=? and not exists(select 1 from exam_trial where lesson=x.id)""",(lesson,code,yr)).fetchone()
+    now=datetime.now(timezone(timedelta(hours=3)))
+    if not row or row[1:]>(now.date().isoformat(),now.hour*60+now.minute):return 'المحاضرة غير متاحة للرصد.'
+    if db.execute('select 1 from campus_events where ticket=?',(ticket,)).fetchone():return 'تم الحفظ مسبقًا.'
+    registered=dict(campus_class_list(db,row[0],lesson))
+    marks=[(k[5:],v[0]) for k,v in f.items() if k.startswith('mark_')]
+    if not 1<=len(marks)<=80:return 'حدّد حالة واحدة على الأقل وحتى 80 حالة.'
+    for st,status in marks:
+        if st not in registered or registered[st] is not None or status not in ('حاضر','غائب','بعذر'):
+            return 'تغير الكشف أو توجد حالة غير متاحة. لم تحفظ أي تعديلات.'
+    actor=f'{code}-{yr}'
+    db.execute('insert into campus_events(ticket,code,yr,actor,op) values(?,?,?,?,?)',(ticket,code,yr,actor,'mark'))
+    for st,status in marks:
+        db.execute('insert into study_mark values(?,?,?)',(lesson,st,status))
+        db.execute('insert into study_log(ticket,actor,op,course,student,lesson) values(?,?,?,?,?,?)',(secrets.token_hex(16),actor,'mark',row[0],st,lesson))
+    return None
+
+def campus_sample(lecturer):
+    # Public, read-only demonstration. Never opens the deployment database.
+    with closing(sqlite3.connect(':memory:')) as db:
+        for init in (adm_init,fees_init,study_init,exam_init):init(db)
+        for st in ('ST-955','ST-956','ST-957'):
+            db.execute("insert into adm_trial(student,yr,program,level,stage) values(?,2026,'BYC-SP-01',1,'card')",(st,))
+            db.executemany('insert into study_roster values(?,?)',[(1,st),(2,st)])
+        db.executemany("insert into study_course values(?,2026,'BYC-SP-01',1,1,?,?,?,'LE-001')",[(1,'RT-101','مبادئ الرعاية التنفسية',3),(2,'RT-102','مهارات سريرية',2)])
+        db.executemany('insert into study_class values(?,?,?,?,?,?)',[(1,1,'2026-10-03',480,570,'A1'),(2,2,'2026-10-04',540,660,'LAB-2'),(3,1,'2026-12-15',540,660,'A1'),(4,2,'2027-01-04',480,570,'LAB-2')])
+        db.executemany('insert into study_mark values(?,?,?)',[(1,'ST-955','حاضر'),(1,'ST-956','غائب'),(1,'ST-957','بعذر'),(2,'ST-955','بعذر')])
+        db.execute("insert into exam_trial values(1,3,'approve',3)")
+        db.executemany("insert into study_score values(1,?,?)",[('ST-955',84),('ST-956',79),('ST-957',86)])
+        db.execute("insert into tuition_demo(student,yr,gross,grant_pct,net,parts) values('ST-955',2026,627000,65,219450,6)")
+        db.execute("insert into adm_registration(student,yr,receipt,amount,stamp) values('ST-955',2026,'REG-77',35000,'2026-08-20')")
+        db.execute("insert into receipts_demo(source,student,yr,amount,stamp) values('PAY-81','ST-955',2026,50000,'2026-09-01')")
+        return campus_view(db,'LE-001' if lecturer else 'ST-955',2026,'')
+
+def campus_handle(app,h,body):
+    def reply(inner='',status=200,token=None):
+        data=campus_page(inner).encode('utf-8') if inner else b''
+        h.send_response(status)
+        h.send_header('Cache-Control','no-store')
+        h.send_header('Content-Type','text/html; charset=utf-8')
+        h.send_header('Content-Length',str(len(data)))
+        h.send_header('Content-Security-Policy',"default-src 'none'; font-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        h.send_header('Strict-Transport-Security','max-age=86400')
+        h.send_header('X-Content-Type-Options','nosniff')
+        h.send_header('Referrer-Policy','same-origin')
+        if token is not None:
+            h.send_header('Set-Cookie','__Host-campus='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
+        if status==303:
+            location='/campus'
+            if token is None and selected_lesson is not None:location+=f'?lesson={selected_lesson}#l{selected_lesson}'
+            h.send_header('Location',location)
+        h.end_headers()
+        h.wfile.write(data)
+        return True
+    if h.path in ('/campus/tour','/campus/tour/download'):
+        if body is not None:return reply('للعرض فقط',405)
+        data=Path(__file__).with_name('campus-tour.html').read_bytes()
+        download=h.path.endswith('/download')
+        if not download:
+            data=data.replace('عرض بلا إنترنت'.encode(),'جولة مدار'.encode(),1)
+            data=data.replace(b'</header>','<nav class="wrap" style="padding-bottom:10px"><a href="/campus">البوابة الأكاديمية</a> · <a href="/campus/tour/download" download>تنزيل الجولة دون إنترنت</a></nav></header>'.encode(),1)
+        h.send_response(200)
+        h.send_header('Content-Type','text/html; charset=utf-8')
+        h.send_header('Content-Length',str(len(data)))
+        h.send_header('Cache-Control','no-store')
+        h.send_header('Content-Security-Policy',"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        h.send_header('X-Content-Type-Options','nosniff')
+        h.send_header('Referrer-Policy','same-origin')
+        if download:h.send_header('Content-Disposition','attachment; filename="MADAR-360-Tour.html"')
+        h.end_headers()
+        h.wfile.write(data)
+        return True
+    if h.path in ('/campus/student-sample','/campus/lecturer-sample'):
+        if body is not None:return reply('للعرض فقط',405)
+        return reply(campus_sample(h.path=='/campus/lecturer-sample'))
+    focus=re.fullmatch(r'/campus[?]lesson=([1-9][0-9]{0,9})',h.path)
+    if h.path!='/campus' and not (focus and body is None):return reply('المسار غير متاح',404)
+    selected_lesson=int(focus[1]) if focus else None
+    def save():
+        try:app.state.save()
+        except Exception:
+            app.failed=True
+            return False
+        return True
+    if app.failed:return reply('توقفت الخدمة لحماية البيانات.',503)
+    f={}
+    if body is not None:
+        if len(body)>16384 or h.headers.get_content_type()!='application/x-www-form-urlencoded':return reply('طلب غير صالح',400)
+        try:f=parse_qs(body.decode(),max_num_fields=90,errors='strict')
+        except ValueError:return reply('طلب غير صالح',400)
+        if any(len(v)!=1 for v in f.values()):return reply('طلب متكرر الحقول',400)
+    def field(k):return f.get(k,[''])[0]
+    op=field('op')
+    now=time.monotonic()
+    tokens=app.campus_tokens
+    def forget(k):
+        tokens.pop(k,None)
+        app.campus_notices.pop(k,None)
+    for expired in [k for k,v in tokens.items() if v[1]<=now]:forget(expired)
+    cookies=SimpleCookie()
+    try:cookies.load(h.headers.get('Cookie',''))
+    except Exception:return reply('طلب غير صالح',400)
+    key=cookies['__Host-campus'].value if '__Host-campus' in cookies else ''
+    with closing(sqlite3.connect(app.path)) as db:
+        if op in ('login','activate'):
+            login=field('user').strip().upper()
+            match=CAMPUS_ID.fullmatch(login)
+            invalid='تعذر الدخول. تحقق من اسم المستخدم والسنة وبيانات الدخول أو اطلب رمزًا جديدًا.'
+            if not match or not 1<=len(field('password'))<=128:return reply(campus_login_page(invalid),401)
+            code,y=match.groups()
+            yr=int(y)
+            row=db.execute('select proof,phase,expires,rev from campus_login where code=? and yr=?',(code,yr)).fetchone()
+            if not row or not row[0] or not campus_eligible(db,code,yr):return reply(campus_login_page(invalid),401)
+            proof,phase,expires,rev=row
+            tries=app.campus_tries[login]=[t for t in app.campus_tries.get(login,[]) if now-t<300]
+            if len(tries)>=6:return reply(campus_login_page('أعد المحاولة بعد خمس دقائق.'),429)
+            tries.append(now)
+            if not hmac.compare_digest(proof,verifier(field('password'),proof[:16])):return reply(campus_login_page(invalid),401)
+            if op=='activate':
+                if phase!='invite' or expires<=time.time():return reply(campus_login_page(invalid),401)
+                pw=field('new')
+                if not 14<=len(pw)<=128 or pw!=field('confirm') or pw==field('password'):
+                    return reply(campus_login_page('أدخل كلمتين متطابقتين من 14 إلى 128 حرفًا تختلفان عن رمز التفعيل.'),400)
+                with db:
+                    db.execute('begin immediate')
+                    updated=db.execute("update campus_login set proof=?,phase='active',expires=0,rev=rev+1 where code=? and yr=? and rev=? and phase='invite' and expires>?",(verifier(pw,secrets.token_bytes(16)),code,yr,rev,int(time.time())))
+                    if not updated.rowcount:return reply(campus_login_page(invalid),401)
+                    db.execute("insert into campus_events(ticket,code,yr,actor,op) values(?,?,?,?,'activate')",(secrets.token_hex(16),code,yr,login))
+                if not save():return reply('تعذر تأكيد الحفظ.',503)
+                rev+=1
+            elif phase!='active':return reply(campus_login_page('افتح «أول دخول» لتعيين كلمة مرور جديدة.'),401)
+            tries.clear()
+            for old in [k for k,v in tokens.items() if v[0]==login or k==key]:forget(old)
+            fresh=secrets.token_urlsafe(32)
+            tokens[fresh]=(login,now+900,secrets.token_hex(24),rev)
+            return reply('',303,fresh)
+        if key not in tokens:return reply(campus_login_page('انتهت الجلسة. سجّل الدخول مجددًا.' if key or body is not None else ''),401 if body is not None else 200,'' if key else None)
+        login,_,csrf,rev=tokens[key]
+        code,y=login.rsplit('-',1)
+        yr=int(y)
+        if not db.execute("select 1 from campus_login where code=? and yr=? and rev=? and phase='active'",(code,yr,rev)).fetchone() or not campus_eligible(db,code,yr):
+            forget(key)
+            return reply('',303,'')
+        if body is not None:
+            if field('csrf')!=csrf:return reply('تغيّرت الجلسة. <a href="/campus">عودة</a>',403)
+            if op=='logout':
+                forget(key)
+                return reply('',303,'')
+            if op!='mark' or not code.startswith('LE-'):return reply('خارج نطاق الحساب. <a href="/campus">عودة</a>',403)
+            with db:
+                db.execute('begin immediate')
+                error=campus_mark(db,code,yr,f)
+                if error:
+                    db.rollback()
+                    return reply(html.escape(error)+' <a href="/campus">عودة للكشف</a>',400)
+            if not save():return reply('تعذر تأكيد الحفظ.',503)
+            selected_lesson=int(field('lesson'))
+            app.campus_notices[key]='حُفظ الحضور. راجع العدد في كشف المحاضرة.'
+            return reply('',303)
+        hidden=f'<input type="hidden" name="csrf" value="{csrf}">'
+        notice=app.campus_notices.pop(key,'')
+        return reply(('<p role="status" class="note">'+notice+'</p>' if notice else '')+campus_view(db,code,yr,hidden,selected_lesson))
+
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
     def __init__(self,path,state,seed):
         self.path,self.state=path,state
         self.tokens,self.tries={},{}
+        self.campus_tokens,self.campus_tries,self.campus_notices={},{},{}
         self.failed=False
         self.roles=json.loads(os.environ.get('MADAR_SCOPES','{}'))
         if not seed:return
@@ -947,6 +1384,7 @@ class Staff:
             lead_init(db)
             study_init(db)
             exam_init(db)
+            campus_init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -955,12 +1393,14 @@ class Staff:
         print('Staff login ready: 51 independent identities',flush=True)
 
     def handle(self,h,body):
+        if h.path=='/campus' or h.path.startswith(('/campus/','/campus?')):return campus_handle(self,h,body)
+        issued=None
         dest=''
         def reply(msg='',status=200,token=None):
             h.send_response(status)
             h.send_header('Cache-Control','no-store')
             h.send_header('Content-Type','text/html; charset=utf-8')
-            h.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            h.send_header('Content-Security-Policy',"default-src 'none'; font-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
             h.send_header('Strict-Transport-Security','max-age=86400')
             h.send_header('X-Content-Type-Options','nosniff')
             h.send_header('Referrer-Policy','same-origin')
@@ -968,7 +1408,7 @@ class Staff:
                 h.send_header('Set-Cookie','__Host-staff='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
                 h.send_header('Location','/staff'+dest if token else '/login')
             h.end_headers()
-            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}section{background:#fffaf0;border:1px solid #dec699;border-radius:16px;padding:16px;margin-block:20px}input{min-width:0}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}*{box-sizing:border-box}
+            h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>@font-face{font-family:Tajawal;font-weight:400;font-style:normal;font-display:swap;src:url("/assets/tajawal-400.woff2") format("woff2")}@font-face{font-family:Tajawal;font-weight:700;font-style:normal;font-display:swap;src:url("/assets/tajawal-700.woff2") format("woff2")}body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}section{background:#fffaf0;border:1px solid #dec699;border-radius:16px;padding:16px;margin-block:20px}input{min-width:0}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}*{box-sizing:border-box}
 body:has(.shell){margin:0;max-width:none;padding:0;background:#f7f5ef;color:#342c20;font-size:16px}
 main:has(.shell){background:none;border:0;padding:0}
 main:has(.shell)>h2{display:none}
@@ -1073,12 +1513,15 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action in ('sector','gate','stock','orders','match','vouchers','fees','admission','leads','study','exams'):
+                        if action in ('sector','gate','stock','orders','match','vouchers','fees','admission','leads','study','exams','campus'):
                             if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
                                 return reply('هذا الإجراء خارج نطاق التكليف',403)
                             dest='#'+action
                             db.execute('begin immediate')
-                            if action=='exams':err=exam_save(db,u,ticket,f)
+                            if action=='campus':
+                                if u not in ('byc33','byc22'):return reply('خارج نطاق التكليف',403)
+                                err,issued=campus_issue(db,u,ticket,f)
+                            elif action=='exams':err=exam_save(db,u,ticket,f)
                             elif action=='study':
                                 if f.get('op')==['exam']:dest='#exams'
                                 err=study_save(db,u,ticket,f)
@@ -1123,6 +1566,18 @@ article a,summary{color:#774b0d;font-weight:bold}
                         except Exception:
                             self.failed=True
                             return reply('تعذر تأكيد الحفظ. توقفت الكتابة لحماية البيانات.',503)
+                    if issued:
+                        login,secret=issued
+                        for k in [k for k,v in self.campus_tokens.items() if v[0]==login]:
+                            self.campus_tokens.pop(k,None)
+                            self.campus_notices.pop(k,None)
+                        self.campus_tries.pop(login,None)
+                        if secret:
+                            return reply(f'''<h2>تفعيل البوابة الأكاديمية</h2><p>اسم المستخدم</p><bdi>{login}</bdi>
+                            <p>الرمز صالح لمدة 30 دقيقة ويظهر الآن فقط. سلّمه لصاحب الحساب على انفراد. يجب أن يفتح البوابة على جهازه أو في نافذة خاصة مستقلة. لا تسلّمه جلسة الموظف.</p>
+                            <p><code dir="ltr" style="overflow-wrap:anywhere">{secret}</code></p>
+                            <p><a href="/campus" target="_blank" rel="noopener">أول دخول وتعيين كلمة المرور</a></p>
+                            <a href="/staff#campus">العودة للحسابات</a>''')
                     return reply('',303,key)
                 if not temp and not hmac.compare_digest(proof,verifier(f.get('current',[''])[0],proof[:16])):
                     return reply('تحقق من كلمة المرور الحالية. <a href="/staff">عودة</a>',400)
@@ -1153,6 +1608,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                if u in ('byc33','byc22'):sections.append(('campus','حسابات البوابة',campus_admin_view(db,u,hidden)))
                 if u in ('byc22','byc34','byc2'):sections.append(('exams','الاختبارات',exam_view(db,u,hidden)))
                 if u in STUDY_ROLES:sections.append(('study','الملف الأكاديمي',study_view(db,u,hidden)))
                 if u in ('byc4','byc33'):sections.append(('leads','الاستفسارات',lead_view(db,u,hidden)))
@@ -1193,7 +1649,7 @@ article a,summary{color:#774b0d;font-weight:bold}
         <div class=metrics><a href="#tasks">مهام مفتوحة<b>{len(tasks)-complete}</b></a><a href="#tasks">متأخرة<b>{late}</b></a><a href="#work">معاملاتي<b>{len(records)}</b></a><a href="#files">ملفاتي<b>{len(docs)}</b></a></div>
         {highlights}<h2>آخر المعاملات</h2>{''.join(f'<article>{html.escape(t)} · {STAGES[state]}</article>' for t,n,k,state in records[:4]) or '<p>لا توجد معاملات محفوظة لهذا التكليف.</p>'}
         <div class=links>{shortcuts}<a href="#work">معاملة جديدة</a><a href="#forms">إنشاء مستند</a><a href="#tasks">متابعة المهام</a></div>
-        <a href="/preview" target="_blank" rel="noopener">استعراض الوحدات التسع ببيانات تجريبية ↗</a></div>
+        <a href="/preview" target="_blank" rel="noopener">استعراض الوحدات التسع ببيانات تجريبية ↗</a> · <a href="/campus" target="_blank" rel="noopener">بوابة الطالب والمحاضر ↗</a></div>
         {pages}<div class=view id=work>{panel}</div>
         <div class=view id=tasks><h2>مهامي الشخصية</h2>
         <p>مفتوحة {len(tasks)-complete} · منها متأخرة {late} · مكتملة {complete}</p>
@@ -1264,6 +1720,20 @@ def start():
                         return self.send_error(403)
                     if not self.path.startswith('/') or self.path.startswith('//') or self.headers.get('Transfer-Encoding'):
                         return self.send_error(400)
+                    if self.command=='GET':
+                        route,sep,query=self.path.partition('?')
+                        if route.rstrip('/') in ('/login','/staff','/campus','/campus/tour','/campus/tour/download','/campus/student-sample','/campus/lecturer-sample') and (not sep or query=='utm_source=chatgpt.com'):
+                            self.path=route.rstrip('/')
+                        if self.path in CAMPUS_FONTS:
+                            font=CAMPUS_FONTS[self.path]
+                            self.send_response(200)
+                            self.send_header('Content-Type','font/woff2')
+                            self.send_header('Content-Length',str(len(font)))
+                            self.send_header('Cache-Control','public, max-age=86400')
+                            self.send_header('X-Content-Type-Options','nosniff')
+                            self.end_headers()
+                            self.wfile.write(font)
+                            return
                     if self.path in preview_routes.ROUTES:
                         return preview_routes.serve(self)
                     if not state.ready:return self.send_error(503)
@@ -1281,12 +1751,15 @@ def start():
                         headers['Content-Type']=self.headers.get('Content-Type','')
                         for k in self.headers:
                             if k.lower().startswith(('x-csrf','x-madar-')):headers[k]=self.headers[k]
-                    if staff and (self.path in ('/staff','/login') or self.path.startswith(('/staff?file=','/staff?admit='))) and staff.handle(self,body):return
+                    if staff and (self.path in ('/staff','/login','/campus') or self.path.startswith(('/campus/','/campus?','/staff?file=','/staff?admit='))) and staff.handle(self,body):return
                     c=http.client.HTTPSConnection('127.0.0.1',inner.server_port,context=ctx,timeout=20)
                     try:
                         c.request(self.command,self.path,body,headers)
                         r=c.getresponse()
                         data=r.read()
+                        if staff and self.command=="GET" and self.path=="/login" and r.status==200:
+                            link='<a class="md-preview" href="/campus">بوابة الطالب والمحاضر</a>'.encode()
+                            data=data.replace(b'</form>',b'</form>'+link,1)
                         if self.command=="POST" and r.status<400:
                             try:state.save()
                             except Exception:
@@ -1295,7 +1768,7 @@ def start():
                         self.send_response(r.status)
                         for k,v in r.getheaders():
                             if k.lower() not in ('server','date','connection','transfer-encoding'):
-                                self.send_header(k,v)
+                                self.send_header(k,str(len(data)) if k.lower()=='content-length' else v)
                         self.send_header('Strict-Transport-Security','max-age=86400')
                         self.end_headers()
                         self.wfile.write(data)
