@@ -4,6 +4,8 @@
 
 ## الروابط
 
+- [بوابة الطالب والمحاضر](https://madar-360-byc.onrender.com/campus) · يلزم رمز تفعيل صادر من الموظف المكلّف عند أول دخول.
+- [جولة رحلة الطالب](https://madar-360-byc.onrender.com/campus/tour) · تسعة أدوار و17 شاشة ببيانات افتراضية للقراءة. يمكن [تنزيل الجولة](https://madar-360-byc.onrender.com/campus/tour/download) وفتحها دون إنترنت.
 - [الدخول إلى خادم مدار التجريبي](https://madar-360-byc.onrender.com/login) بحساب مخصص. تُحفَظ حالة التجربة في نسخ مشفّرة. لا تستخدم بيانات حقيقية.
 - [معاينة تسع وحدات بدون تسجيل](https://samjmny31-byte.github.io/MADAR-360/)
 - [مصدر الخادم وتعليمات التشغيل](server/README.md)
