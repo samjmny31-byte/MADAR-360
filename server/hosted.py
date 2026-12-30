@@ -408,6 +408,66 @@ def match_view(db,u,hidden):
         cards.append(f'<article><b>PO-{ref[:10]} · {html.escape(item)}</b><p>{status}</p><details><summary>سجل المطابقة</summary>{history}</details></article>')
     return f'<h2>مطابقة الفواتير</h2><p>بنود مطابقة {count} من {len(cards)} · إجمالي المطابق {total:,} ريال</p><small>أدخل بيانات بند الفاتورة التجريبية لمقارنتها بالطلب والاستلام. لا تُنفّذ هذه الخطوة صرفًا أو قيدًا محاسبيًا.</small>'+(''.join(cards) or '<p>لا توجد طلبات مستلمة بعد.</p>')
 
+V_LABEL={'new':'متاح للإعداد','prepare':'بانتظار الاعتماد','reject':'معاد للتصحيح','approve':'معتمد تجريبيًا','post':'قيد تجريبي مسجل'}
+V_ROLE={'prepare':'byc12','approve':'byc1','reject':'byc1','post':'byc12'}
+
+def voucher_init(db):
+    db.execute("""create table if not exists voucher_events(
+        id integer primary key, ticket text unique not null, ref text not null,
+        actor text not null, op text not null, amount integer not null check(amount>0),
+        note text not null, stamp text default(datetime('now','+3 hours')))""")
+    db.execute("create index if not exists voucher_ref on voucher_events(ref,id)")
+    db.execute("""create table if not exists trial_journal(
+        ref text primary key, debit_account text not null, credit_account text not null,
+        amount integer not null check(amount>0), event_id integer unique not null references voucher_events(id),
+        check(debit_account<>credit_account))""")
+
+V_SOURCE="""select p.ref,p.owner,p.boss,p.vendor,p.invoice,p.qty*p.price from purchase_orders p
+ join invoice_reviews r on r.ref=p.ref and r.result='مطابق' and r.actor='byc12'
+ join stock_moves m on m.ticket=p.ref and m.op='buy' and m.actor='byc11'
+ where p.state='received' and p.invoice=r.invoice and p.vendor=r.vendor and p.vendor=m.party
+ and p.sku=r.sku and p.sku=m.sku and p.qty=r.qty and p.qty=m.qty and p.price=r.price and p.price=m.cost"""
+
+def voucher_save(db,u,ticket,f):
+    ref=f.get('ref',[''])[0]
+    op=f.get('op',[''])[0]
+    note=f.get('note',[''])[0].strip()
+    if V_ROLE.get(op)!=u:return 'الإجراء غير متاح لهذا الحساب.'
+    if len(note)>180 or (op=='reject' and not note):return 'أدخل سبب الإعادة في 180 حرفًا أو أقل.'
+    src=db.execute(V_SOURCE+' and p.ref=?',(ref,)).fetchone()
+    if not src:return 'لا توجد مطابقة سارية للطلب.'
+    if set(src[1:3]) & {'byc1','byc12','byc17','byc18','byc20'}:return 'يلزم مراجع مستقل.'
+    old=db.execute('select ref,actor,op,note from voucher_events where ticket=?',(ticket,)).fetchone()
+    if old:return None if old==(ref,u,op,note) else 'تعارض رقم العملية.'
+    prev=db.execute('select id,op,amount from voucher_events where ref=? order by id desc limit 1',(ref,)).fetchone() or (0,'new',src[-1])
+    if f.get('revision')!=[str(prev[0])] or prev[2]!=src[-1]:return 'تغير السند. حدّث الصفحة.'
+    if op not in {'new':['prepare'],'reject':['prepare'],'prepare':['approve','reject'],'approve':['post']}.get(prev[1],[]):return 'المرحلة لا تسمح بهذا الإجراء.'
+    event=db.execute('insert into voucher_events(ticket,ref,actor,op,amount,note) values(?,?,?,?,?,?)',(ticket,ref,u,op,src[-1],note)).lastrowid
+    if op=='post':
+        db.execute('insert into trial_journal values(?,?,?,?,?)',(ref,'ذمم الموردين','الصندوق التجريبي',src[-1],event))
+
+def voucher_view(db,u,hidden):
+    cards=[];total=0
+    for ref,owner,boss,vendor,invoice,amt in db.execute(V_SOURCE+' order by p.rowid desc'):
+        history=db.execute('select id,op,actor,note,stamp from voucher_events where ref=? order by id',(ref,)).fetchall()
+        rev,stage=history[-1][:2] if history else (0,'new')
+        controls=''
+        if 'byc1' in (owner,boss):controls='يلزم مراجع بديل مستقل.'
+        else:
+            actions={'new':[('prepare','إعداد سند')],'reject':[('prepare','إعادة تقديم')],'prepare':[('approve','اعتماد تجريبي'),('reject','إعادة للتصحيح')],'approve':[('post','تسجيل قيد تجريبي')]}.get(stage,[])
+            buttons=' '.join(f'<button name=op value="{op}">{label}</button>' for op,label in actions if V_ROLE[op]==u)
+            if buttons:
+                controls=f"""<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+                <input type=hidden name=revision value="{rev}"><input type=hidden name=ref value="{ref}">
+                <input type=hidden name=action value=vouchers><label>ملاحظة (مطلوبة عند الإعادة)<input name=note maxlength=180></label>{buttons}</form>"""
+        journal=db.execute('select debit_account,credit_account,amount from trial_journal where ref=?',(ref,)).fetchone()
+        if journal:
+            total+=journal[2]
+            controls=f'<p>مدين · {journal[0]} {journal[2]:,} ريال<br>دائن · {journal[1]} {journal[2]:,} ريال</p>'
+        log=''.join(f'<small>{stamp} · {actor} · {V_LABEL[op]} · {html.escape(note)}</small>' for _,op,actor,note,stamp in history)
+        cards.append(f'<article><b>PV-{ref[:10]} · {V_LABEL[stage]}</b><p>{html.escape(vendor)} · {html.escape(invoice)} · {amt:,} ريال</p><small>PO-{ref[:10]}</small>{log}{controls}</article>')
+    return f'<h2>سندات الصرف</h2><p>محاكاة تسوية ذمة مورد قائمة. لا دفع فعلي ولا ترحيل إلى دفاتر الكلية.</p><b>مجموع القيود التجريبية {total:,} ريال لكل جانب</b>'+(''.join(cards) or '<p>لا توجد بنود مطابقة بعد.</p>')
+
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
     def __init__(self,path,state,seed):
@@ -431,6 +491,7 @@ class Staff:
             stock_init(db)
             po_init(db)
             match_init(db)
+            voucher_init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -543,12 +604,13 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action in ('sector','gate','stock','orders','match'):
+                        if action in ('sector','gate','stock','orders','match','vouchers'):
                             if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
                                 return reply('هذا الإجراء خارج نطاق التكليف',403)
                             dest='#'+action
                             db.execute('begin immediate')
-                            if action=='match':err=match_save(db,u,ticket,f)
+                            if action=='vouchers':err=voucher_save(db,u,ticket,f)
+                            elif action=='match':err=match_save(db,u,ticket,f)
                             elif action=='orders':
                                 err=po_save(db,self.roles,u,ticket,f)
                             elif action=='stock' and f.get('op')==['buy']:
@@ -615,6 +677,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                if u in ('byc1','byc9','byc12'):sections.append(('vouchers','سندات الصرف',voucher_view(db,u,hidden)))
                 if u in ('byc9','byc12'):sections.append(('match','مطابقة الفواتير',match_view(db,u,hidden)))
                 sections.append(('orders','طلبات الشراء',po_view(db,self.roles,u,hidden)))
                 sections.append(('sector','سجل القطاع',sector_view(db,u,hidden)))
