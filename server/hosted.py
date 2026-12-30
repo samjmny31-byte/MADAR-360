@@ -754,7 +754,7 @@ def study_save(db,u,t,f):
         v=field(k)
         return int(v) if re.fullmatch('[0-9]{1,10}',v) else -1
     op=field('op')
-    if {'course':'byc22','class':'byc22','enroll':'byc33','mark':'byc22','score':'byc34'}.get(op)!=u:return 'الإجراء خارج نطاق حسابك.'
+    if {'course':'byc22','class':'byc22','exam':'byc22','enroll':'byc33','mark':'byc22','score':'byc34'}.get(op)!=u:return 'الإجراء خارج نطاق حسابك.'
     if db.execute('select 1 from study_log where ticket=?',(t,)).fetchone():return 'تم حفظ الطلب مسبقًا.'
     cid=num('course')
     st=field('student').upper() if op in ('enroll','mark','score') else ''
@@ -763,6 +763,12 @@ def study_save(db,u,t,f):
         course=db.execute('select yr,program,lvl,term,teacher from study_course where id=?',(cid,)).fetchone()
         if not course:return 'المقرر غير موجود.'
         yr,p,l,term,teacher=course
+        test=db.execute("select e.stage,x.day,x.finish from exam_trial e join study_class x on x.id=e.lesson where e.course=?",(cid,)).fetchone()
+        if test and op=='exam':return 'سبق تحديد الاختبار.'
+        if test and op in ('score','enroll') and test[0] in ('submit','approve'):return 'كشف النتائج مغلق.'
+        if test and op=='score':
+            now=datetime.now(timezone(timedelta(hours=3)))
+            if test[1:]>(now.date().isoformat(),now.hour*60+now.minute):return 'انتظر انتهاء الاختبار.'
     try:
         if op=='course':
             yr,p,l,term,credits=num('yr'),field('program'),num('level'),num('term'),num('credits')
@@ -772,7 +778,7 @@ def study_save(db,u,t,f):
         elif op=='enroll':
             if not db.execute("select 1 from adm_trial where student=? and yr=? and program=? and level=? and stage in ('approved','card')",(st,yr,p,l)).fetchone():return 'يلزم ملف معتمد مطابق للسنة والتخصص والمستوى.'
             db.execute('insert into study_roster values(?,?)',(cid,st))
-        elif op=='class':
+        elif op in ('class','exam'):
             day,room=field('day'),field('room').upper()
             try:
                 if date.fromisoformat(day).isoformat()!=day or int(day[:4]) not in (yr,yr+1):return 'التاريخ خارج العام الدراسي.'
@@ -785,11 +791,12 @@ def study_save(db,u,t,f):
             if db.execute("""select 1 from study_class x join study_course c on c.id=x.course
                 where day=? and start<? and finish>? and (room=? or teacher=? or (program=? and lvl=? and yr=?))""",(day,b,a,room,teacher,p,l,yr)).fetchone():return 'تعارض القاعة أو المحاضر أو دفعة الطلاب.'
             lesson=db.execute('insert into study_class(course,day,start,finish,room) values(?,?,?,?,?)',(cid,day,a,b,room)).lastrowid
+            if op=='exam':db.execute('insert into exam_trial(course,lesson) values(?,?)',(cid,lesson))
         else:
             if not db.execute('select 1 from study_roster where course=? and student=?',(cid,st)).fetchone():return 'الطالب غير مسجل في المقرر.'
             if op=='mark':
                 lesson=num('lesson')
-                row=db.execute('select day,start from study_class where id=? and course=?',(lesson,cid)).fetchone()
+                row=db.execute('select day,start from study_class where id=? and course=? and id not in (select lesson from exam_trial)',(lesson,cid)).fetchone()
                 now=datetime.now(timezone(timedelta(hours=3)))
                 if not row or row>(now.date().isoformat(),now.hour*60+now.minute):return 'المحاضرة غير موجودة أو لم تبدأ.'
                 if field('status') not in ('حاضر','غائب','بعذر'):return 'حدد الحالة.'
@@ -830,7 +837,7 @@ def study_view(db,u,hidden):
             out.append('<p>'+ ' · '.join(students)+'</p>')
         if u=='byc22':
             out.append('<details><summary>جدولة محاضرة</summary>'+form('class',cid)+"""<label>اليوم<input name=day type=date required></label><label>من<input name=start type=time required></label><label>إلى<input name=finish type=time required></label><label>رمز القاعة<input name=room required placeholder="A-01"></label><button>حفظ الموعد</button></form></details>""")
-            for lid,day,a,b,room in db.execute('select id,day,start,finish,room from study_class where course=? order by day,start',(cid,)):
+            for lid,day,a,b,room in db.execute('select id,day,start,finish,room from study_class where course=? and id not in (select lesson from exam_trial) order by day,start',(cid,)):
                 marked=dict(db.execute('select student,status from study_mark where lesson=?',(lid,)))
                 pending=[s for s in students if s not in marked]
                 out.append(f'<details><summary>{day} · {time_label(a)} – {time_label(b)} · {room} · رُصد {len(marked)}/{len(students)}</summary>')
@@ -849,6 +856,67 @@ def study_view(db,u,hidden):
             value=f'{weighted/credits:.2f}%' if n==done else f'غير مكتمل · {done}/{n}'
             out.append(f'<article>{st} · {y} · الفصل {term} · {value}</article>')
     return ''.join(out)
+
+EXAM_LABEL={'draft':'قيد الرصد','submit':'بانتظار العمادة','return':'معاد للتصحيح','correct':'تصحيح درجة','approve':'معتمد تجريبيًا'}
+def exam_init(db):
+    db.execute("create table if not exists exam_trial(course integer primary key,lesson integer unique not null,stage text default 'draft',rev integer default 1)")
+    db.execute("""create table if not exists exam_review(ticket text primary key,course integer,actor text,op text,note text,student text,old_score integer,new_score integer,stamp text default(datetime('now','+3 hours')))""")
+
+def exam_save(db,u,t,f):
+    def field(k):return f.get(k,[''])[0].strip()
+    op=field('op')
+    if {'submit':'byc34','correct':'byc34','return':'byc2','approve':'byc2'}.get(op)!=u:return 'لا يسمح التكليف بهذا الإجراء.'
+    cid=field('course')
+    row=db.execute('select e.stage,e.rev,c.day,c.finish from exam_trial e join study_class c on c.id=e.lesson where e.course=?',(cid,)).fetchone()
+    if not row or field('rev')!=str(row[1]) or db.execute('select 1 from exam_review where ticket=?',(t,)).fetchone():return 'تغيّر السجل. حدّث الصفحة.'
+    status,rev,day,b=row
+    now=datetime.now(timezone(timedelta(hours=3)))
+    if (day,b)>(now.date().isoformat(),now.hour*60+now.minute):return 'الاختبار لم ينته بعد.'
+    note=field('note')
+    if len(note)>180 or (op in ('return','correct') and not note):return 'أدخل السبب في 180 حرفًا أو أقل.'
+    if status not in {'submit':('draft','return'),'correct':('draft','return'),'approve':('submit',),'return':('submit',)}[op]:return 'المرحلة لا تسمح بهذا الإجراء.'
+    st=old=new=None
+    if op in ('submit','approve'):
+        n,m=db.execute('select count(*),count(s.score) from study_roster r left join study_score s using(course,student) where r.course=?',(cid,)).fetchone()
+        if not n or n!=m:return 'يجب اكتمال درجات جميع المسجلين قبل الإحالة.'
+    if op=='correct':
+        st=field('student')
+        prev=db.execute('select score from study_score where course=? and student=?',(cid,st)).fetchone()
+        if not prev or not re.fullmatch('[0-9]{1,2}|100',field('score')):return 'راجع الطالب والدرجة.'
+        old,new=prev[0],int(field('score'))
+        if old==new:return 'الدرجة لم تتغير.'
+        db.execute('update study_score set score=? where course=? and student=?',(new,cid,st))
+    db.execute('insert into exam_review(ticket,course,actor,op,note,student,old_score,new_score) values(?,?,?,?,?,?,?,?)',(t,cid,u,op,note,st,old,new))
+    db.execute('update exam_trial set stage=?,rev=rev+1 where course=?',(status if op=='correct' else op,cid))
+
+def exam_view(db,u,hidden):
+    out=['<h2>الاختبارات والنتائج</h2><small>اختبار نهائي واحد لكل مقرر · مراجعة داخلية دون نشر للطلاب</small>']
+    for cid,code,title,yr,term,p,l,day,start,end,room,status,rev in db.execute("""select c.id,c.code,c.title,c.yr,c.term,c.program,c.lvl,x.day,x.start,x.finish,x.room,e.stage,e.rev
+        from study_course c left join exam_trial e on e.course=c.id left join study_class x on x.id=e.lesson order by c.yr desc,x.day,x.start"""):
+        def form(action):
+            return f'<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}"><input type=hidden name=course value={cid}><input type=hidden name=rev value={rev}><input type=hidden name=action value={action}>'
+        if u=='byc2' and status not in ('submit','return','approve'):continue
+        out.append(f'<article><b>{code} · {html.escape(title)}</b><small>{ADM_PROGRAMS[p][0]} · مستوى {l} · {yr} · الفصل {term}</small>')
+        if not status:
+            out.append('<p>لم تتم الجدولة</p>')
+            if u=='byc22':out.append(form('study')+'<label>اليوم<input name=day type=date required></label><label>من<input name=start type=time required></label><label>إلى<input name=finish type=time required></label><label>القاعة<input name=room required></label><button name=op value=exam>جدولة الاختبار</button></form>')
+        else:
+            out.append(f'<p>{day} · {start//60:02d}:{start%60:02d} – {end//60:02d}:{end%60:02d} · {room} · {EXAM_LABEL[status]}</p>')
+            if u=='byc34' or (u=='byc2' and status in ('submit','approve')):
+                scores=db.execute('select r.student,s.score from study_roster r left join study_score s using(course,student) where r.course=? order by r.student',(cid,)).fetchall()
+                for student,score in scores:
+                    out.append(f'<p>{student} · {score if score is not None else "لم ترصد"}</p>')
+                    if u=='byc34' and status in ('draft','return') and score is not None:
+                        out.append('<details><summary>تصحيح الدرجة</summary>'+form('exams')+f'<input type=hidden name=student value="{student}"><label>الدرجة الجديدة<input type=number name=score min=0 max=100 required></label><label>السبب<input name=note maxlength=180 required></label><button name=op value=correct>حفظ التصحيح</button></form></details>')
+                if u=='byc34' and status in ('draft','return'):
+                    out.append('<a href="#study">رصد الدرجات</a>'+form('exams')+'<button name=op value=submit>إحالة للعمادة</button></form>')
+                if u=='byc2' and status=='submit':
+                    out.append(form('exams')+'<label>ملاحظة مطلوبة عند الإعادة<input name=note maxlength=180></label><button name=op value=approve>اعتماد تجريبي</button> <button name=op value=return>إعادة</button></form>')
+                for actor,op,note,st,old,new,stamp in db.execute('select actor,op,note,student,old_score,new_score,stamp from exam_review where course=? order by rowid',(cid,)):
+                    diff=f' · {st} من {old} إلى {new}' if st else ''
+                    out.append(f'<small>{stamp} · {actor} · {EXAM_LABEL[op]}{diff} · {html.escape(note)}</small>')
+        out.append('</article>')
+    return ''.join(out) if len(out)>1 else out[0]+'<p>لا توجد مقررات متاحة لهذه المرحلة.</p>'
 
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
@@ -878,6 +946,7 @@ class Staff:
             adm_init(db)
             lead_init(db)
             study_init(db)
+            exam_init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -1004,12 +1073,15 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action in ('sector','gate','stock','orders','match','vouchers','fees','admission','leads','study'):
+                        if action in ('sector','gate','stock','orders','match','vouchers','fees','admission','leads','study','exams'):
                             if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
                                 return reply('هذا الإجراء خارج نطاق التكليف',403)
                             dest='#'+action
                             db.execute('begin immediate')
-                            if action=='study':err=study_save(db,u,ticket,f)
+                            if action=='exams':err=exam_save(db,u,ticket,f)
+                            elif action=='study':
+                                if f.get('op')==['exam']:dest='#exams'
+                                err=study_save(db,u,ticket,f)
                             elif action=='leads':err=lead_save(db,u,ticket,f)
                             elif action=='admission':err=adm_save(db,u,ticket,f)
                             elif action=='fees':err=fees_save(db,u,ticket,f)
@@ -1081,6 +1153,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                if u in ('byc22','byc34','byc2'):sections.append(('exams','الاختبارات',exam_view(db,u,hidden)))
                 if u in STUDY_ROLES:sections.append(('study','الملف الأكاديمي',study_view(db,u,hidden)))
                 if u in ('byc4','byc33'):sections.append(('leads','الاستفسارات',lead_view(db,u,hidden)))
                 if u in ADM_ROLES:sections.append(('admission','القبول والتسجيل',adm_view(db,u,hidden)))
