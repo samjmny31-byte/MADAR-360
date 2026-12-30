@@ -468,6 +468,95 @@ def voucher_view(db,u,hidden):
         cards.append(f'<article><b>PV-{ref[:10]} · {V_LABEL[stage]}</b><p>{html.escape(vendor)} · {html.escape(invoice)} · {amt:,} ريال</p><small>PO-{ref[:10]}</small>{log}{controls}</article>')
     return f'<h2>سندات الصرف</h2><p>محاكاة تسوية ذمة مورد قائمة. لا دفع فعلي ولا ترحيل إلى دفاتر الكلية.</p><b>مجموع القيود التجريبية {total:,} ريال لكل جانب</b>'+(''.join(cards) or '<p>لا توجد بنود مطابقة بعد.</p>')
 
+def fees_init(db):
+    db.execute("""create table if not exists tuition_demo(
+        student text,yr integer,gross integer,grant_pct integer,net integer,parts integer,
+        ticket text unique,actor text,stamp text default(datetime('now','+3 hours')),
+        primary key(student,yr))""")
+    db.execute("""create table if not exists receipts_demo(
+        id integer primary key,ticket text unique,source text unique,student text,yr integer,
+        amount integer check(amount>0),actor text,stamp text default(datetime('now','+3 hours')),
+        foreign key(student,yr) references tuition_demo(student,yr))""")
+    db.execute("create index if not exists receipt_student on receipts_demo(student,yr)")
+
+def fees_save(db,u,t,f):
+    if u!='byc12':return 'التسجيل للشؤون المالية فقط.'
+    def field(k):return f.get(k,[''])[0].strip().upper()
+    student,yr=field('student'),field('yr')
+    if not re.fullmatch('ST-[0-9]{3,8}',student) or not re.fullmatch('20[0-9]{2}',yr):return 'أدخل رمزًا تجريبيًا وسنة صحيحة.'
+    yr=int(yr)
+    if field('op')=='PLAN':
+        gross,pct,parts=field('gross'),field('pct'),field('parts')
+        if not re.fullmatch('[1-9][0-9]{0,8}',gross) or not re.fullmatch('[0-9]{1,2}|100',pct) or parts not in ('1','6','8'):return 'راجع الرسوم والمنحة والأقساط.'
+        gross,pct,parts=map(int,(gross,pct,parts))
+        net=(gross*(100-pct)+50)//100
+        if pct<100 and net<parts:return 'الصافي أقل من عدد الأقساط.'
+        args=(student,yr,gross,pct,net,parts,t,u)
+        row=db.execute('select * from tuition_demo where ticket=? or (student=? and yr=?)',(t,student,yr)).fetchone()
+        if row:return None if row[:8]==args else 'توجد خطة سابقة. لا يمكن استبدالها.'
+        db.execute("insert into tuition_demo(student,yr,gross,grant_pct,net,parts,ticket,actor) values(?,?,?,?,?,?,?,?)",args)
+    elif field('op')=='PAY':
+        source,amount=field('source'),field('amount')
+        if not re.fullmatch('[A-Z0-9/-]{1,36}',source) or not re.fullmatch('[1-9][0-9]{0,8}',amount):return 'راجع مرجع الدفعة والمبلغ.'
+        amount=int(amount)
+        args=(t,source,student,yr,amount,u)
+        old=db.execute('select ticket,source,student,yr,amount,actor from receipts_demo where ticket=? or source=?',(t,source)).fetchall()
+        if old:return None if old==[args] else 'مرجع الدفعة مستخدم. راجع السند السابق.'
+        plan=db.execute('select net from tuition_demo where student=? and yr=?',(student,yr)).fetchone()
+        if not plan:return 'لم تُسجّل خطة لهذا العام.'
+        paid=db.execute('select coalesce(sum(amount),0) from receipts_demo where student=? and yr=?',(student,yr)).fetchone()[0]
+        if paid+amount>plan[0]:return 'المبلغ يتجاوز الرصيد المتبقي.'
+        db.execute('insert into receipts_demo(ticket,source,student,yr,amount,actor) values(?,?,?,?,?,?)',args)
+    else:return 'عملية غير صالحة.'
+
+def fees_view(db,u,hidden):
+    if u not in ('byc1','byc9','byc12'):return ''
+    today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+    def fields(op):
+        return f'<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}"><input type=hidden name=op value="{op}">'
+    rows=db.execute("""select p.student,p.yr,p.gross,p.grant_pct,p.net,p.parts,coalesce(sum(r.amount),0)
+        from tuition_demo p left join receipts_demo r on p.student=r.student and p.yr=r.yr
+        group by p.student,p.yr order by p.yr desc,p.student""").fetchall()
+    cards=[]
+    for st,yr,gross,pct,net,n,paid in rows:
+        if u=='byc1':continue
+        q,extra=divmod(net,n)
+        left=paid;lines=[]
+        for i in range(n):
+            due=q+int(i<extra)
+            allocated=min(left,due);left-=allocated
+            lines.append(f'<small>القسط {i+1} · المستحق {due:,} · المسدد {allocated:,} · الباقي {due-allocated:,}</small>')
+        pay=''
+        if paid<net and u=='byc12':
+            pay=fields('pay')+f"""<input type=hidden name=student value="{st}"><input type=hidden name=yr value="{yr}">
+            <label>مرجع دفعة فريد<input name=source required maxlength=36 dir=ltr placeholder="TEST-001"></label>
+            <label>المبلغ بالريال<input type=number min=1 max={net-paid} name=amount required></label>
+            <button name=action value=fees>إصدار سند قبض تجريبي</button></form>"""
+        cards.append(f"""<article><b>{st} · {yr}/{yr+1}</b><p>الرسوم {gross:,} · المنحة {pct}% · الصافي {net:,}</p>
+            <p>المسدد {paid:,} · المتبقي {net-paid:,}</p><details><summary>الأقساط والتحصيل</summary>{''.join(lines) if net else 'منحة كاملة'}{pay}</details></article>""")
+    create=''
+    if u=='byc12':
+        create='<details><summary>خطة رسوم جديدة</summary>'+fields('plan')+"""<label>رمز طالب تجريبي<input name=student placeholder="ST-001" required dir=ltr></label>
+        <label>سنة بداية العام الدراسي<input name=yr type=number min=2000 max=2099 required></label>
+        <label>الرسوم الدراسية قبل المنحة بالريال<input name=gross type=number min=1 max=999999999 required></label>
+        <label>نسبة المنحة %<input name=pct type=number min=0 max=100 required></label>
+        <label>عدد الدفعات<select name=parts><option>6</option><option>8</option><option>1</option></select></label>
+        <button name=action value=fees>حفظ خطة الرسوم</button></form></details>"""
+    cash=db.execute("""select stamp,'RC-'||printf('%06d',id),amount,student||' · '||yr||' · '||source,actor from receipts_demo
+        union all select e.stamp,'PV-'||substr(j.ref,1,10),-j.amount,'تسوية مورد',e.actor from trial_journal j join voucher_events e on j.event_id=e.id
+        order by 1 desc,2 desc""").fetchall()
+    opening=sum(v for stamp,ref,v,desc,actor in cash if stamp[:10]<today)
+    incoming=sum(v for stamp,ref,v,desc,actor in cash if stamp[:10]==today and v>0)
+    outgoing=-sum(v for stamp,ref,v,desc,actor in cash if stamp[:10]==today and v<0)
+    balance=opening+incoming-outgoing
+    history=''.join(f'<article><b>{ref} · {v:+,} ريال</b><small>{stamp} · {actor} · {html.escape(desc)}</small></article>' for stamp,ref,v,desc,actor in cash[:100]) if u!='byc1' else ''
+    return f"""<h2>الرسوم والصندوق</h2><small>محاكاة بالريال اليمني · لا تستخدم أسماء أو أرقامًا حقيقية. لا تحصيل أو دفع فعلي.</small>
+    <h3>حركة اليوم · {today} بتوقيت اليمن</h3><p>رصيد سابق {opening:,} · قبض {incoming:,} · صرف {outgoing:,}</p>
+    <b>صافي الحركة التراكمي من رصيد ابتدائي صفر · {balance:,}</b>
+    <p>الخطط {len(rows)} · المتبقي على الطلاب {sum(r[4]-r[6] for r in rows):,}</p>
+    <small>تقريب الصافي لأقرب ريال، وتوزيع السداد على الأقساط بالترتيب.</small>{create}{''.join(cards)}
+    {('<h3>آخر 100 حركة</h3>'+history) if history else ''}"""
+
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
     def __init__(self,path,state,seed):
@@ -492,6 +581,7 @@ class Staff:
             po_init(db)
             match_init(db)
             voucher_init(db)
+            fees_init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -604,12 +694,13 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action in ('sector','gate','stock','orders','match','vouchers'):
+                        if action in ('sector','gate','stock','orders','match','vouchers','fees'):
                             if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
                                 return reply('هذا الإجراء خارج نطاق التكليف',403)
                             dest='#'+action
                             db.execute('begin immediate')
-                            if action=='vouchers':err=voucher_save(db,u,ticket,f)
+                            if action=='fees':err=fees_save(db,u,ticket,f)
+                            elif action=='vouchers':err=voucher_save(db,u,ticket,f)
                             elif action=='match':err=match_save(db,u,ticket,f)
                             elif action=='orders':
                                 err=po_save(db,self.roles,u,ticket,f)
@@ -677,6 +768,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                if u in ('byc1','byc9','byc12'):sections.append(('fees','الرسوم والصندوق',fees_view(db,u,hidden)))
                 if u in ('byc1','byc9','byc12'):sections.append(('vouchers','سندات الصرف',voucher_view(db,u,hidden)))
                 if u in ('byc9','byc12'):sections.append(('match','مطابقة الفواتير',match_view(db,u,hidden)))
                 sections.append(('orders','طلبات الشراء',po_view(db,self.roles,u,hidden)))
