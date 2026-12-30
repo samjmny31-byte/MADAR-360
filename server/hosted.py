@@ -585,7 +585,7 @@ def adm_status(db,row):
     if not db.execute('select 1 from adm_registration where student=? and yr=?',(st,y)).fetchone():missing.append('رسوم التسجيل')
     return missing,plan
 
-def adm_save(db,u,t,f):
+def adm_save(db,u,t,f,from_lead=False):
     def val(k):return f.get(k,[''])[0].strip()
     st,y,op=val('student').upper(),val('yr'),val('op')
     if u not in ADM_ROLES or not re.fullmatch('ST-[0-9]{3,8}',st) or not re.fullmatch('20[0-9]{2}',y):return 'راجع الرمز والسنة.'
@@ -594,6 +594,7 @@ def adm_save(db,u,t,f):
     row=db.execute('select * from adm_trial where student=? and yr=?',(st,y)).fetchone()
     if op=='create' and u=='byc33':
         if row:return 'الملف موجود لهذا العام.'
+        if not from_lead and db.execute("select 1 from lead_trial where student=? and yr=? and status in ('open','sent')",(st,y)).fetchone():return 'يوجد استفسار نشط. تابع الإحالة من شاشة الاستفسارات.' 
         p,track,l=val('program'),val('track'),val('level')
         if p not in ADM_PROGRAMS or track not in ADM_PATHS or l not in ('1','2','3','4') or (track=='first' and l!='1') or (track=='bridge' and l!='4'):return 'راجع التخصص والمسار والمستوى.'
         plan=db.execute('select gross from tuition_demo where student=? and yr=?',(st,y)).fetchone()
@@ -638,6 +639,8 @@ def adm_view(db,u,hidden):
         status='تم تسليم البطاقة' if state=='card' else 'معتمد تجريبيًا' if state=='approved' else 'ينقص الملف · '+'، '.join(missing) if missing else 'جاهز للمراجعة'
         out.append(f'<article><b>{st} · {y}/{y+1} · {ADM_PROGRAMS[p][0]}</b><p>{ADM_PATHS[tr]} · مستوى {l} · {status}</p>')
         base=start()+f'<input type=hidden name=student value="{st}"><input type=hidden name=yr value="{y}"><input type=hidden name=rev value="{rev}">'
+        if u=='byc33' and state in ('approved','card'):
+            out.append(f'<a href="/staff?admit={st}-{y}" download>تنزيل بيانات الاستمارة للتعبئة المحلية</a>')
         if u=='byc33' and state=='open':
             checks=''.join(f'<label style="display:block"><input style="width:auto" type=checkbox name={k} value=1 {"checked" if k in docs.split(",") else ""}> {v}</label>' for k,v in ADM_DOCS.items())
             out.append(base+checks+f'<label>الصور المستلمة<input type=number name=photos value="{photos}" min=0 max=99 required></label><button name=op value=docs>حفظ الوثائق</button></form>')
@@ -652,6 +655,86 @@ def adm_view(db,u,hidden):
         if u=='byc32' and state=='approved':out.append(base+'<button name=op value=card>تأكيد تسليم البطاقة التجريبية</button></form>')
         out.extend(f'<small>{stamp} · {actor} · {labels[op]}</small>' for stamp,actor,op in db.execute('select stamp,actor,op from adm_log where student=? and yr=? order by rowid',(st,y)))
         out.append('</article>')
+    return ''.join(out)
+
+LEAD_SOURCES=['إعلان', 'رسائل', 'اتصال', 'منحة', 'منحة عبر اتصال', 'عروض', 'أيام مفتوحة', 'كوبونات', 'مسابقة', 'صديق', 'زميل', 'دكتور', 'جهة متعاقدة', 'موظف', 'طالب', 'موقع / بحث', 'أخرى', 'اتصالات', 'SMS', 'جهة', 'صديق / قريب', 'فعالية', 'من نفسه']
+CONTACT_METHODS=['اتصال هاتفي', 'رسائل SMS', 'واتساب', 'زيارة مباشرة', 'عبر الإنترنت', 'غير محدد']
+LEAD_STATUS={'open':'قيد المتابعة','sent':'محال للقبول','won':'فُتح ملف القبول','closed':'مغلق'}
+def lead_init(db):
+    db.execute("""create table if not exists lead_trial(
+        student text,yr integer,program text,track text,level integer,source text,
+        due text,status text,rev integer,primary key(student,yr))""")
+    db.execute("""create table if not exists lead_activity(
+        ticket text primary key, student text,yr integer,actor text,op text,method text,
+        stamp text default(datetime('now','+3 hours')))""")
+
+def lead_save(db,u,t,f):
+    def field(k):return f.get(k,[''])[0].strip()
+    st,y,op=field('student').upper(),field('yr'),field('op')
+    if u not in ('byc4','byc33') or not re.fullmatch('ST-[0-9]{3,8}',st) or not re.fullmatch('20[0-9]{2}',y):return 'راجع رمز الطالب والسنة.'
+    y=int(y)
+    if db.execute('select 1 from lead_activity where ticket=?',(t,)).fetchone():return 'سبق حفظ الإجراء.'
+    row=db.execute('select * from lead_trial where student=? and yr=?',(st,y)).fetchone()
+    due=field('due')
+    method=field('method')
+    if op in ('open','follow'):
+        if method not in CONTACT_METHODS:return 'راجع وسيلة التواصل.'
+        try:
+            if date.fromisoformat(due).isoformat()!=due:return 'تاريخ غير صالح.'
+        except ValueError:return 'اختر موعد المتابعة.'
+    else:method=''
+    if op=='open' and u=='byc4':
+        if row or db.execute('select 1 from adm_trial where student=? and yr=?',(st,y)).fetchone():return 'يوجد استفسار أو ملف لهذا الرمز والسنة.'
+        p,tr,l,src=map(field,('program','track','level','source'))
+        if p not in ADM_PROGRAMS or src not in LEAD_SOURCES or tr not in ADM_PATHS or l not in ('1','2','3','4') or (tr=='first' and l!='1') or (tr=='bridge' and l!='4'):return 'راجع بيانات التخصص والمسار والمستوى.'
+        db.execute("insert into lead_trial values(?,?,?,?,?,?,?,'open',1)",(st,y,p,tr,l,src,due))
+    else:
+        if not row or field('rev')!=str(row[8]):return 'حدّث الصفحة. تغير سجل المتابعة.'
+        if u=='byc4' and row[7]=='open' and op in ('follow','sent','closed'):
+            status='open' if op=='follow' else op
+        elif u=='byc33' and row[7]=='sent' and op in ('return','won'):
+            status='open' if op=='return' else 'won'
+            if op=='won':
+                fields=dict(student=st,yr=str(y),op='create',program=row[2],track=row[3],level=str(row[4]))
+                err=adm_save(db,u,t,{k:[v] for k,v in fields.items()},True)
+                if err:return err
+        else:return 'هذه الخطوة غير متاحة لهذا الحساب أو الحالة.'
+        db.execute('update lead_trial set status=?,due=?,rev=rev+1 where student=? and yr=?',(status,due if op=='follow' else row[6],st,y))
+    db.execute('insert into lead_activity(ticket,student,yr,actor,op,method) values(?,?,?,?,?,?)',(t,st,y,u,op,method))
+
+def lead_view(db,u,hidden):
+    def form():return f'<form method=post>{hidden}<input type=hidden name=action value=leads><input type=hidden name=ticket value="{secrets.token_hex(16)}">'
+    def opts(values):return ''.join(f'<option value="{html.escape(k)}">{html.escape(v)}</option>' for k,v in values.items())
+    today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+    def follow(d):return f'<label>وسيلة التواصل<select name=method>{opts({i:i for i in CONTACT_METHODS})}</select></label><label>موعد المتابعة<input type=date name=due required value="{d}"></label>'
+    rows=db.execute("select * from lead_trial where ?='byc4' or status in ('sent','won') order by status in ('closed','won'),due,student",(u,)).fetchall()
+    counts=[sum(r[7]==k for r in rows) for k in ('open','sent','won')]
+    stale=sum(r[7]=='open' and r[6]<today for r in rows)
+    out=['<h2>الاستفسارات والإحالات</h2><small>للتجربة برمز افتراضي ثابت. لا تُدخل بيانات حقيقية. المتابعة داخل مدار فقط.</small>',
+         f'<p>محال للقبول {counts[1]} · ملفات مفتوحة بالإحالة {counts[2]}</p>']
+    if u=='byc4':
+        out.append(f'<p>قيد المتابعة {counts[0]} · منها متأخرة {stale}</p><details><summary>استفسار جديد</summary>'+form()+f"""
+        <label>رمز المتقدم<input required name=student placeholder="ST-101" dir=ltr maxlength=11></label>
+        <label>بداية العام الدراسي<input name=yr required type=number min=2000 max=2099></label>
+        <label>مصدر الاستفسار<select name=source>{opts({i:i for i in LEAD_SOURCES})}</select></label>
+        <label>التخصص<select name=program>{opts({k:v[0] for k,v in ADM_PROGRAMS.items()})}</select></label>
+        <label>المسار<select name=track>{opts(ADM_PATHS)}</select></label>
+        <label>المستوى<input name=level type=number min=1 max=4 value=1 required></label>
+        {follow(today)}<button name=op value=open>حفظ الاستفسار</button></form></details>""")
+    labels=dict(LEAD_STATUS,follow='تواصل',**{'return':'إعادة للتسويق'})
+    for st,y,p,tr,l,src,due,status,rev in rows:
+        base=form()+f'<input type=hidden name=student value="{st}"><input type=hidden name=yr value={y}><input type=hidden name=rev value={rev}>'
+        out.append(f'<article><b>{st} · {ADM_PROGRAMS[p][0]} · {LEAD_STATUS[status]}</b><small>{y}/{y+1} · {ADM_PATHS[tr]} · مستوى {l} · {html.escape(src)}</small>')
+        if status=='open' and u=='byc4':
+            tag='متأخر' if due<today else 'اليوم' if due==today else 'قادم'
+            out.append(f'<p>موعد المتابعة {due} · {tag}</p><details><summary>تسجيل تواصل جديد</summary>'+base+follow(due)+'<button name=op value=follow>حفظ الموعد</button></form></details>'+base+'<button name=op value=sent>إحالة للقبول</button> <button name=op value=closed>إغلاق</button></form>')
+        if u=='byc33' and status=='sent':
+            out.append(base+'<button name=op value=won>فتح ملف بنفس البيانات</button> <button name=op value=return>إعادة للتسويق</button></form>')
+        if u=='byc33' and status=='won':out.append('<a href="#admission">متابعة وثائق القبول</a>')
+        out.append('<details><summary>سجل المتابعة</summary>')
+        for actor,op,method,stamp in db.execute('select actor,op,method,stamp from lead_activity where student=? and yr=? order by rowid desc',(st,y)):
+            out.append(f'<small>{stamp} · {actor} · {labels[op]} {html.escape(method)}</small>')
+        out.append('</details></article>')
     return ''.join(out)
 
 class Staff:
@@ -680,6 +763,7 @@ class Staff:
             voucher_init(db)
             fees_init(db)
             adm_init(db)
+            lead_init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -759,7 +843,8 @@ article a,summary{color:#774b0d;font-weight:bold}
             self.tokens[key]=(u,now+900,secrets.token_hex(24))
             return reply('',303,key)
         file=re.fullmatch(r'/staff[?]file=([a-f0-9]{32})',h.path)
-        if h.path!='/staff' and not file:return False
+        export=re.fullmatch(r'/staff[?]admit=(ST-[0-9]{3,8})-(20[0-9]{2})',h.path)
+        if h.path!='/staff' and not file and not export:return False
         cookies=SimpleCookie()
         try:cookies.load(h.headers.get('Cookie',''))
         except Exception:return reply('',400)
@@ -768,6 +853,19 @@ article a,summary{color:#774b0d;font-weight:bold}
         if expiry<=now or self.failed:return reply('',303,'')
         with closing(sqlite3.connect(self.path)) as db:
             proof,temp=db.execute('select proof,temporary from staff_login where uid=?',(u,)).fetchone()
+            if export:
+                if temp or body is not None or u!='byc33' or u not in self.roles:return reply('غير متاح',403)
+                row=db.execute("select student,yr,program,track,level from adm_trial where student=? and yr=? and stage in ('approved','card')",export.groups()).fetchone()
+                if not row:return reply('الملف غير معتمد',404)
+                data=dict(zip(('student','yr','program','track','level'),row))
+                data['program']=ADM_PROGRAMS[row[2]][0]
+                h.send_response(200)
+                h.send_header('Content-Type','application/json; charset=utf-8')
+                h.send_header('Cache-Control','no-store')
+                h.send_header('Content-Disposition',f'attachment; filename="MADAR-{row[0]}-{row[1]}.json"')
+                h.end_headers()
+                h.wfile.write(json.dumps(data,ensure_ascii=False).encode())
+                return True
             if file:
                 if temp or body is not None:return reply('غير متاح',403)
                 row=db.execute('select caption,contents from staff_docs where ticket=? and owner=?',(file[1],u)).fetchone()
@@ -792,12 +890,13 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action in ('sector','gate','stock','orders','match','vouchers','fees','admission'):
+                        if action in ('sector','gate','stock','orders','match','vouchers','fees','admission','leads'):
                             if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
                                 return reply('هذا الإجراء خارج نطاق التكليف',403)
                             dest='#'+action
                             db.execute('begin immediate')
-                            if action=='admission':err=adm_save(db,u,ticket,f)
+                            if action=='leads':err=lead_save(db,u,ticket,f)
+                            elif action=='admission':err=adm_save(db,u,ticket,f)
                             elif action=='fees':err=fees_save(db,u,ticket,f)
                             elif action=='vouchers':err=voucher_save(db,u,ticket,f)
                             elif action=='match':err=match_save(db,u,ticket,f)
@@ -867,6 +966,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                if u in ('byc4','byc33'):sections.append(('leads','الاستفسارات',lead_view(db,u,hidden)))
                 if u in ADM_ROLES:sections.append(('admission','القبول والتسجيل',adm_view(db,u,hidden)))
                 if u in ('byc1','byc9','byc12'):sections.append(('fees','الرسوم والصندوق',fees_view(db,u,hidden)))
                 if u in ('byc1','byc9','byc12'):sections.append(('vouchers','سندات الصرف',voucher_view(db,u,hidden)))
@@ -992,7 +1092,7 @@ def start():
                         headers['Content-Type']=self.headers.get('Content-Type','')
                         for k in self.headers:
                             if k.lower().startswith(('x-csrf','x-madar-')):headers[k]=self.headers[k]
-                    if staff and (self.path in ('/staff','/login') or self.path.startswith('/staff?file=')) and staff.handle(self,body):return
+                    if staff and (self.path in ('/staff','/login') or self.path.startswith(('/staff?file=','/staff?admit='))) and staff.handle(self,body):return
                     c=http.client.HTTPSConnection('127.0.0.1',inner.server_port,context=ctx,timeout=20)
                     try:
                         c.request(self.command,self.path,body,headers)
