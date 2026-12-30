@@ -76,6 +76,204 @@ def workspace(db,roles,u,hidden):
             output.append(f'<h3>{caption} ({len(group)})</h3>'+''.join(group))
     return ''.join(output)+'</section>'
 
+SECTORS=[
+('مجلس الإدارة','قرار|تكليف|متابعة قرار|مراجعة مؤشر'),
+('العمادة','توجيه|متابعة قسم|مراجعة توصية'),
+('الشؤون الأكاديمية','خطة دراسية|مقرر|جدول|محاضرة منفذة|محاضرة مؤجلة|محاضرة تعويضية'),
+('القبول والتسجيل','استفسار|طلب التحاق|استكمال ملف|قبول|قيد|تحويل|انسحاب|تخرج'),
+('الكنترول','اختبار|رصد درجة|مراجعة نتيجة|مراجعة معدل'),
+('الشؤون المالية','مطالبة رسوم|مراجعة تحصيل|مراجعة صرف|مراجعة قيد'),
+('الموارد البشرية','مباشرة|عقد|دوام|إجازة|مراجعة راتب'),
+('التسويق والعلاقات العامة','حملة|استفسار|اتصال|متابعة|إحالة للقبول'),
+('الجودة','معيار|تقييم|إجراء تصحيحي|متابعة اعتماد'),
+('المخازن والمشتريات','طلب شراء|فحص توريد|جرد|مطابقة عهدة'),
+('نظم المعلومات','جهاز|صيانة|مراجعة حساب|طلب صلاحية|إغلاق بلاغ'),
+('الأرشيف','استلام وثيقة|فهرسة|استرجاع|إعادة وثيقة'),
+('إدارة العمليات','مهمة|تكليف|متابعة|إنجاز|إحالة')]
+def sector_id(u):
+    n=int(u[3:])
+    if 22<=n<=31 or 38<=n<=51:return 2
+    return {1:0,2:1,3:10,4:7,5:1,7:2,8:8,9:5,10:3,11:9,12:5,14:6,17:5,18:5,19:6,20:5,21:11,32:3,33:3,34:4,35:3,37:11}.get(n,12)
+
+def sector_save(db,u,ticket,f):
+    i=sector_id(u)
+    ref=f.get('ref',[''])[0].strip()
+    event=f.get('event',[''])[0]
+    note=f.get('note',[''])[0].strip()
+    if event not in SECTORS[i][1].split('|') or not re.fullmatch('[A-Za-z0-9_-]{1,32}',ref) or not 1<=len(note)<=300:
+        return 'اختر نوعًا متاحًا واكتب رمزًا إنجليزيًا ووصفًا مختصرًا.'
+    db.execute('insert into sector_events(ticket,uid,sector,ref,event,note) values(?,?,?,?,?,?) on conflict(ticket) do nothing',(ticket,u,i,ref.upper(),event,note))
+
+def sector_view(db,u,hidden):
+    i=sector_id(u)
+    name,events=SECTORS[i]
+    counts={}
+    if u in ('byc1','byc2'):
+        counts=dict(db.execute('select sector,count(*) from sector_events group by sector'))
+    options=''.join('<option>'+x+'</option>' for x in events.split('|'))
+    timeline=[]
+    rows=db.execute('select ref,event,note,stamp from sector_events where uid=? order by rowid desc limit 100',(u,))
+    for ref,event,note,stamp in rows:
+        timeline.append(f'<article><b>{html.escape(ref)} · {html.escape(event)}</b><small>{stamp} بتوقيت اليمن</small>{html.escape(note)}</article>')
+    directory=[]
+    for j,(sector,types) in enumerate(SECTORS):
+        count=f' · {counts.get(j,0)} حدث' if u in ('byc1','byc2') else ''
+        directory.append(f'<article><b>{sector}{count}</b><small>{types.replace("|"," · ")}</small></article>')
+    return f"""<h2>{name}</h2><p>سجل التكليف · استخدم رمزًا تجريبيًا ثابتًا للمتابعة دون أسماء. لا يغيّر هذا السجل الدرجات أو الأرصدة أو الصلاحيات.</p>
+    <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+    <label>رمز المتابعة<input name=ref required maxlength=32 pattern="[a-zA-Z0-9_\\-]+" dir=ltr placeholder="REF-101"></label>
+    <label>نوع النشاط<select name=event>{options}</select></label>
+    <label>ما الذي تم؟<textarea required name=note rows=3 maxlength=300></textarea></label>
+    <button name=action value=sector>تسجيل النشاط</button></form>
+    <h3>آخر 100 نشاط لهذا التكليف</h3>{''.join(timeline) or 'لا توجد أنشطة مسجلة.'}
+    <details><summary>دليل القطاعات الـ13</summary>{''.join(directory)}</details>"""
+
+def overview(db,u):
+    if u not in ('byc1','byc2'):return ''
+    inside=db.execute("select count(distinct visit) from gate_events where event like 'in:%' and visit not in (select visit from gate_events where event like 'out:%')").fetchone()[0]
+    bought,issued,used,back=[db.execute('select coalesce(sum(qty),0) from stock_moves where op=?',(op,)).fetchone()[0] for op in ('buy','issue','use','return')]
+    return f"""<h2>حركة الكلية · بيانات اختبار</h2><div class=metrics><a href="#sector">داخل الكلية الآن<b>{inside}</b></a><a href="#sector">قطع في المخزن<b>{bought-issued+back:,}</b></a><a href="#sector">قطع في العهد<b>{issued-used-back:,}</b></a><a href="#sector">قطع مستهلكة<b>{used:,}</b></a></div>"""
+
+_STOCK_LABELS={'buy':'شراء واستلام','issue':'صرف إلى عهدة','use':'استهلاك من العهدة','return':'إرجاع إلى المخزن'}
+
+def stock_init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS stock_moves(
+        ticket TEXT PRIMARY KEY, sku TEXT NOT NULL, item TEXT NOT NULL,
+        op TEXT NOT NULL CHECK(op IN ('buy','issue','use','return')), qty INTEGER NOT NULL CHECK(qty>0),
+        party TEXT NOT NULL, cost INTEGER NOT NULL CHECK(cost>=0), day TEXT NOT NULL,
+        actor TEXT NOT NULL, recorded TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute('CREATE INDEX IF NOT EXISTS stock_by_sku ON stock_moves(sku,day)')
+
+def stock_save(db,u,ticket,f):
+    if u!='byc11':return 'صلاحية تسجيل الحركة للمخازن فقط'
+    if not re.fullmatch('[a-f0-9]{32}',ticket):return 'معرف غير صالح'
+    def field(k):
+        values=f.get(k,[])
+        return ' '.join(values[0].split()) if len(values)==1 else ''
+    sku=field('sku').upper()
+    item,op,party,day=map(field,('item','op','party','day'))
+    if not re.fullmatch('[A-Z0-9._-]{1,32}',sku) or op not in _STOCK_LABELS or not 1<=len(party)<=80 or len(item)>80:
+        return 'راجع رمز الصنف واسم الجهة ونوع الحركة'
+    today=datetime.now(timezone(timedelta(hours=3))).date()
+    try:
+        if date.fromisoformat(day).isoformat()!=day or date.fromisoformat(day)>today:raise ValueError
+    except ValueError:return 'أدخل تاريخًا صحيحًا لا يتجاوز اليوم'
+    q,p=field('qty'),field('cost') or '0'
+    if not re.fullmatch(r'\d{1,7}',q) or not int(q) or not re.fullmatch(r'\d{1,9}',p):
+        return 'الكمية عدد صحيح موجب وسعر الوحدة بالريال'
+    qty,cost=int(q),int(p)
+    if (op=='buy')!=(cost>0):return 'سعر الوحدة موجب ومطلوب للشراء فقط'
+    if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
+    prev=db.execute('SELECT item,max(day) FROM stock_moves WHERE sku=?',(sku,)).fetchone()
+    if prev[0] and item and item!=prev[0]:return 'هذا الرمز مسجل لصنف آخر'
+    item=item or prev[0]
+    if not item:return 'أدخل اسم الصنف عند تسجيل أول شراء'
+    args=(sku,item,op,qty,party,cost,day,u)
+    old=db.execute('SELECT sku,item,op,qty,party,cost,day,actor FROM stock_moves WHERE ticket=?',(ticket,)).fetchone()
+    if old:return None if old==args else 'استُخدم رقم الطلب لحركة أخرى. حدّث الصفحة'
+    if prev[1] and day<prev[1]:return 'لا يمكن تأريخ الحركة قبل آخر حركة للصنف'
+    available,held=db.execute("""SELECT
+        coalesce(sum(CASE WHEN op IN ('buy','return') THEN qty WHEN op='issue' THEN -qty ELSE 0 END),0),
+        coalesce(sum(CASE WHEN party=? AND op!='buy' THEN CASE WHEN op='issue' THEN qty ELSE -qty END ELSE 0 END),0)
+        FROM stock_moves WHERE sku=?""",(party,sku)).fetchone()
+    if op=='issue' and qty>available:return 'رصيد المخزن غير كافٍ'
+    if op in ('use','return') and qty>held:return 'لا توجد كمية كافية بعهدة هذا المستلم'
+    db.execute('INSERT INTO stock_moves(ticket,sku,item,op,qty,party,cost,day,actor) VALUES(?,?,?,?,?,?,?,?,?)',(ticket,*args))
+
+def stock_view(db,u,hidden):
+    if u not in ('byc9','byc11'):return ''
+    esc=html.escape
+    items={}
+    for sku,item,op,qty,party,cost,day in db.execute('SELECT sku,item,op,qty,party,cost,day FROM stock_moves ORDER BY rowid'):
+        a=items.setdefault(sku,dict(name=item,buy=0,issue=0,use=0,cost=0,held={},last=''))
+        if op=='buy':
+            a['buy']+=qty
+            a['cost']+=cost*qty
+            a['last']=day
+        else:
+            a['held'][party]=a['held'].get(party,0)+(qty if op=='issue' else -qty)
+            if op=='use':a['use']+=qty
+            else:a['issue']+=qty if op=='issue' else -qty
+    parts=['<h2>المخازن والمشتريات</h2><small>سجل تجريبي للقطع والعهد · لا يُنشئ قيدًا ماليًا</small>']
+    if u=='byc11':
+        opts=''.join(f'<option value="{k}">{v}</option>' for k,v in _STOCK_LABELS.items())
+        codes=''.join(f'<option value="{k}">{esc(v["name"])}</option>' for k,v in items.items())
+        today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+        parts.append(f"""<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+        <label>الحركة<select name=op>{opts}</select></label>
+        <label>رمز الصنف بالإنجليزية أو الأرقام<input required name=sku list=skus maxlength=32 placeholder="IT-001"></label>
+        <datalist id=skus>{codes}</datalist>
+        <label>اسم الصنف عند أول شراء<input name=item maxlength=80></label>
+        <label>تاريخ الحركة<input required type=date name=day value="{today}" max="{today}"></label>
+        <label>الكمية بالقطعة<input required type=number name=qty min=1 max=9999999></label>
+        <label>سعر القطعة بالريال عند الشراء فقط<input type=number name=cost min=0 max=999999999></label>
+        <label>المورد للشراء أو رمز المستلم لباقي الحركات<input required name=party maxlength=80></label>
+        <button name=action value=stock>تسجيل الحركة</button></form>""")
+    parts.append('<h3>الأرصدة حسب الصنف</h3>' if items else '<p>لم تُسجّل حركات بعد.</p>')
+    for sku,a in items.items():
+        held=''.join(f'<small>{esc(p)} · {q:,} قطعة</small>' for p,q in a['held'].items() if q)
+        parts.append(f"""<article><b>{sku} · {esc(a['name'])}</b>
+        <p>المشتريات {a['buy']:,} · صافي الصرف {a['issue']:,} · في المخزن {a['buy']-a['issue']:,} · في العهد {a['issue']-a['use']:,} · مستهلك {a['use']:,}</p>
+        <small>إجمالي الشراء {a['cost']:,} ريال · آخر شراء {a['last']}</small>{held}</article>""")
+    parts.append('<h3>آخر 100 حركة</h3>')
+    for sku,op,qty,party,cost,day,actor in db.execute('SELECT sku,op,qty,party,cost,day,actor FROM stock_moves ORDER BY rowid DESC LIMIT 100'):
+        price=f' · {cost:,} ريال للقطعة · الإجمالي {cost*qty:,} ريال' if cost else ''
+        parts.append(f'<article>{day} · {sku} · {_STOCK_LABELS[op]} · {qty:,} · {esc(party)}{price}<small>سجلها {esc(actor)}</small></article>')
+    return ''.join(parts)
+
+GATE_TYPES={'ST':'طالب','LE':'محاضر','EM':'موظف','AD':'إدارة','VI':'زائر'}
+GATE_EVENTS={
+    'in':('دخول',{'study':'دراسة','work':'دوام','teach':'تدريس','visit':'زيارة','service':'معاملة'}),
+    'log':('نشاط',{'lesson':'حضور محاضرة','teach':'إلقاء محاضرة','lab':'تدريب عملي','exam':'اختبار','meeting':'اجتماع','request':'تقديم طلب','done':'إنجاز معاملة','work':'مهمة وظيفية','visit':'زيارة قسم'}),
+    'out':('خروج',{'end':'انتهاء الزيارة أو الدوام','permit':'استئذان','break':'استراحة'})}
+
+def gate_init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS gate_events(
+        ticket TEXT PRIMARY KEY,code TEXT NOT NULL,event TEXT NOT NULL,
+        visit TEXT NOT NULL,stamp TEXT NOT NULL,actor TEXT NOT NULL)""")
+    db.execute("CREATE INDEX IF NOT EXISTS gate_code ON gate_events(code)")
+
+def gate_save(db,u,ticket,f):
+    if u!='byc13':return 'هذا الإجراء مخصص لأمن الكلية.'
+    code=f.get('code',[''])[0].strip().upper()
+    event=f.get('event',[''])[0]
+    kind,_,reason=event.partition(':')
+    if not re.fullmatch(r'(ST|LE|EM|AD|VI)-[0-9]{3,8}',code):return 'أدخل رمزًا تجريبيًا صالحًا مثل ST-001.'
+    if kind not in GATE_EVENTS or reason not in GATE_EVENTS[kind][1]:return 'اختر الحركة وسببها.'
+    if not re.fullmatch('[a-f0-9]{32}',ticket):return 'معرّف الطلب غير صالح.'
+    if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
+    old=db.execute('SELECT code,event FROM gate_events WHERE ticket=?',(ticket,)).fetchone()
+    if old:return None if tuple(old)==(code,event) else 'استُخدم معرّف الطلب لحركة أخرى. حدّث الصفحة.'
+    last=db.execute('SELECT event,visit FROM gate_events WHERE code=? ORDER BY rowid DESC LIMIT 1',(code,)).fetchone()
+    inside=last is not None and not last[0].startswith('out:')
+    if inside and kind=='in':return 'الدخول مسجل مسبقًا. سجّل نشاطًا أو خروجًا.'
+    if not inside and kind!='in':return 'يجب تسجيل الدخول قبل النشاط أو الخروج.'
+    stamp=datetime.now(timezone(timedelta(hours=3))).isoformat(timespec='seconds')
+    db.execute('INSERT INTO gate_events VALUES(?,?,?,?,?,?)',(ticket,code,event,ticket if kind=='in' else last[1],stamp,u))
+
+def gate_view(db,u,hidden):
+    if u!='byc13':return ''
+    inside=db.execute("""SELECT code,substr(stamp,1,16) FROM gate_events
+        WHERE rowid IN (SELECT max(rowid) FROM gate_events GROUP BY code)
+        AND event NOT LIKE 'out:%' ORDER BY rowid DESC""").fetchall()
+    types=' · '.join(f'{label} <bdi>{code}-001</bdi>' for code,label in GATE_TYPES.items())
+    choices=''.join(f'<option value="{k}:{r}">{label} — {desc}</option>' for k,(label,m) in GATE_EVENTS.items() for r,desc in m.items())
+    current=' '.join(f'<bdi>{html.escape(row[0])}</bdi>' for row in inside[:100])
+    cards=[]
+    for code,event,stamp,actor in db.execute('SELECT code,event,stamp,actor FROM gate_events ORDER BY rowid DESC LIMIT 100'):
+        kind,reason=event.split(':')
+        label,m=GATE_EVENTS[kind]
+        cards.append(f'<article><bdi>{html.escape(code)}</bdi> · {GATE_TYPES[code[:2]]} · {label} — {m[reason]}<small><bdi>{stamp[:19].replace("T"," ")}</bdi> · تسجيل <bdi>{html.escape(actor)}</bdi></small></article>')
+    return f"""<section><h2>حركة بوابة الكلية</h2>
+    <p>تسجيل يدوي تجريبي بتوقيت اليمن. استخدم رموزًا افتراضية فقط، دون أسماء أو أرقام حقيقية.</p>
+    <small>{types}</small>
+    <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+    <label>رمز الشخص<input dir=ltr name=code maxlength=11 required placeholder="ST-001"></label>
+    <label>الحركة والسبب<select name=event required><option value="">اختر الحركة</option>{choices}</select></label>
+    <button name=action value=gate>تسجيل الحركة</button></form>
+    <h3>داخل الكلية الآن ({len(inside)})</h3><p>{current or 'لا توجد زيارات مفتوحة.'}</p>
+    <h3>آخر 100 حركة</h3>{''.join(cards) or 'لا توجد حركات.'}</section>"""
+
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
     def __init__(self,path,state,seed):
@@ -96,6 +294,9 @@ class Staff:
             db.execute("create table if not exists staff_records(ticket text primary key,owner text not null,kind text not null,title text not null,amount integer not null,reviewer text,stage text not null,check(owner<>reviewer))")
             db.execute("create table if not exists staff_history(ticket text,actor text,action text,created text default current_timestamp)")
             db.execute("create table if not exists staff_docs(ticket text primary key,owner text not null,caption text not null,contents text not null,created text default current_timestamp)")
+            stock_init(db)
+            gate_init(db)
+            db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
             dirty=db.total_changes
         if dirty:state.save()
@@ -152,7 +353,7 @@ article a,summary{color:#774b0d;font-weight:bold}
         if body is not None:
             if len(body)>32768:return reply('حجم النص كبير',413)
             if h.headers.get_content_type()!='application/x-www-form-urlencoded':return False
-            try:f=parse_qs(body.decode(),max_num_fields=5)
+            try:f=parse_qs(body.decode(),max_num_fields=16)
             except ValueError:return reply('طلب غير صالح',400)
             if any(len(v)!=1 for v in f.values()):return reply('طلب غير صالح',400)
         now=time.monotonic()
@@ -206,7 +407,16 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action=='document':
+                        if action in ('sector','gate','stock'):
+                            if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
+                                return reply('هذا الإجراء خارج نطاق التكليف',403)
+                            dest='#'+action
+                            db.execute('begin immediate')
+                            err={'sector':sector_save,'gate':gate_save,'stock':stock_save}[action](db,u,ticket,f)
+                            if err:
+                                db.rollback()
+                                return reply(html.escape(err)+' <a href="/staff'+dest+'">عودة</a>',400)
+                        elif action=='document':
                             dest='#files'
                             title=f.get('title',[''])[0].strip()
                             content=f.get('contents',[''])[0].strip()
@@ -261,6 +471,14 @@ article a,summary{color:#774b0d;font-weight:bold}
             return reply(f'<b>{u}</b><p>غيّر كلمة المرور المؤقتة مرة واحدة للمتابعة.</p>{form}{logout}')
         with closing(sqlite3.connect(self.path)) as db:
             panel=workspace(db,self.roles,u,hidden)
+            sections=[]
+            highlights=overview(db,u)
+            if u in self.roles:
+                sections.append(('sector','سجل القطاع',sector_view(db,u,hidden)))
+                if u=='byc13':sections.append(('gate','البوابة',gate_view(db,u,hidden)))
+                if u in ('byc9','byc11'):sections.append(('stock','المخزون',stock_view(db,u,hidden)))
+            pages=''.join(f'<div class=view id={k}>{content}</div>' for k,label,content in sections)
+            shortcuts=''.join(f'<a href="#{k}">{label}</a>' for k,label,_ in sections)
         today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
         complete=sum(t[3] for t in tasks)
         late=sum(1 for _,_,due,done in tasks if not done and due and due<today)
@@ -278,6 +496,7 @@ article a,summary{color:#774b0d;font-weight:bold}
         library=''.join(f'<article><details><summary>{html.escape(t)}</summary><small>{stamp} UTC</small><pre>{html.escape(content)}</pre></details><a href="/staff?file={tid}" download>تنزيل النص ↓</a></article>' for tid,t,content,stamp in docs)
         options=''.join(f'<option value="{html.escape(t)}"></option>' for t in TEMPLATES)
         menu=[('home','الرئيسية'),('work','المعاملات'),('tasks','المهام'),('forms','النماذج'),('files','ملفاتي'),('reports','التقارير'),('account','حسابي')]
+        menu[1:1]=[(k,label) for k,label,_ in sections]
         nav=''.join(f'<a href="#{k}">{v}</a>' for k,v in menu)
         active=''.join(f'.shell:has(#{k}:target) a[href="#{k}"]' + '{background:#f3dba5;color:#372611}' for k,v in menu)
         return reply(f'''<style>{active}</style><div class=shell><aside><strong>مدار 360</strong><small>كلية بلقيس اليمن</small>
@@ -285,10 +504,10 @@ article a,summary{color:#774b0d;font-weight:bold}
         <header><b>{html.escape(role)} · <bdi>{u}</bdi></b><small>بيئة مراجعة · استخدم بيانات اختبار فقط</small></header>
         <div class=view id=home><h1>الرئيسية</h1><small>ملخص التكليف الحالي · {today}</small>
         <div class=metrics><a href="#tasks">مهام مفتوحة<b>{len(tasks)-complete}</b></a><a href="#tasks">متأخرة<b>{late}</b></a><a href="#work">معاملاتي<b>{len(records)}</b></a><a href="#files">ملفاتي<b>{len(docs)}</b></a></div>
-        <h2>آخر المعاملات</h2>{''.join(f'<article>{html.escape(t)} · {STAGES[state]}</article>' for t,n,k,state in records[:4]) or '<p>لا توجد معاملات محفوظة لهذا التكليف.</p>'}
-        <div class=links><a href="#work">معاملة جديدة</a><a href="#forms">إنشاء مستند</a><a href="#tasks">متابعة المهام</a></div>
+        {highlights}<h2>آخر المعاملات</h2>{''.join(f'<article>{html.escape(t)} · {STAGES[state]}</article>' for t,n,k,state in records[:4]) or '<p>لا توجد معاملات محفوظة لهذا التكليف.</p>'}
+        <div class=links>{shortcuts}<a href="#work">معاملة جديدة</a><a href="#forms">إنشاء مستند</a><a href="#tasks">متابعة المهام</a></div>
         <a href="/preview" target="_blank" rel="noopener">استعراض الوحدات التسع ببيانات تجريبية ↗</a></div>
-        <div class=view id=work>{panel}</div>
+        {pages}<div class=view id=work>{panel}</div>
         <div class=view id=tasks><h2>مهامي الشخصية</h2>
         <p>مفتوحة {len(tasks)-complete} · منها متأخرة {late} · مكتملة {complete}</p>
         <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
