@@ -349,10 +349,64 @@ def po_view(db,roles,u,hidden):
         if u=='byc11' and state=='approved':
             controls='<label>رقم الفاتورة والبند<input name=invoice required dir=ltr placeholder="INV-101/1" maxlength=48></label><button name=op value=received>تأكيد استلام الكمية كاملة وإضافتها للمخزن</button>'
         log=''.join(f'<small>{stamp} · {actor} · {PO_STATE[stage]} {esc(msg)}</small>' for stage,actor,msg,stamp in db.execute('select state,actor,reason,stamp from purchase_log where ref=? order by rowid',(ref,)))
+        if state=='received':log+=f'<small>المالية · {match_status(db,ref)}</small>'
         parts.append(f"""<article><b>PO-{ref[:10]} · {PO_STATE[state]}</b><p>{esc(item)} · {esc(sku)} · {esc(vendor)}</p>
         <p>{qty:,} × {price:,} = <b>{qty*price:,} ريال</b></p>{log}
         <form method=post>{hidden}<input type=hidden name=ticket value="{ref}"><input type=hidden name=action value=orders>{controls}</form></article>""")
     return ''.join(parts)
+
+def match_init(db):
+    db.execute("""create table if not exists invoice_reviews(
+    ticket text primary key,ref text not null,actor text not null,invoice text not null,
+    vendor text not null,sku text not null,qty integer not null,price integer not null,
+    result text not null,stamp text default(datetime('now','+3 hours')))""")
+    db.execute("create unique index if not exists invoice_once on invoice_reviews(ref) where result='مطابق'")
+
+def match_save(db,u,ticket,f):
+    if u!='byc12':return 'المطابقة لقسم الشؤون المالية فقط.'
+    def field(k):return ' '.join(f.get(k,[''])[0].split())
+    ref=field('ref')
+    row=db.execute("select owner,boss,invoice,vendor,sku,qty,price from purchase_orders where ref=? and state='received'",(ref,)).fetchone()
+    if not row:return 'لا يوجد استلام لهذا الطلب.'
+    if set(row[:2]) & {'byc12','byc17','byc18','byc20'}:return 'تتطلب هذه المعاملة مراجعًا مستقلًا.'
+    if not re.fullmatch('[1-9][0-9]{0,6}',field('qty')) or not re.fullmatch('[1-9][0-9]{0,8}',field('price')):return 'راجع الكمية والسعر.'
+    values=(field('invoice').upper(),field('vendor'),field('sku').upper(),int(field('qty')),int(field('price')))
+    if not all(0<len(v)<=n for v,n in zip(values,(48,80,32))):return 'راجع بيانات الفاتورة.'
+    args=(ticket,ref,u,*values)
+    old=db.execute('select * from invoice_reviews where ticket=?',(ticket,)).fetchone()
+    if old:return None if old[:8]==args else 'تعارض في الطلب. حدّث الصفحة.'
+    if db.execute("select 1 from invoice_reviews where ref=? and result='مطابق'",(ref,)).fetchone():return 'تمت المطابقة مسبقًا.'
+    movement=db.execute("select party,sku,qty,cost from stock_moves where ticket=? and op='buy' and actor='byc11'",(ref,)).fetchone()
+    diff=[label for label,a,b in zip(('مرجع البند','المورد','الصنف','الكمية','السعر'),row[2:],values) if a!=b]
+    if movement!=row[3:]:diff.append('حركة المخزون')
+    result='اختلاف في '+'، '.join(diff) if diff else 'مطابق'
+    db.execute('insert into invoice_reviews(ticket,ref,actor,invoice,vendor,sku,qty,price,result) values(?,?,?,?,?,?,?,?,?)',(*args,result))
+
+def match_status(db,ref):
+    row=db.execute('select result,stamp from invoice_reviews where ref=? order by rowid desc limit 1',(ref,)).fetchone()
+    return row[0]+' · '+row[1] if row else 'بانتظار المطابقة'
+
+def match_view(db,u,hidden):
+    if u not in ('byc9','byc12'):return ''
+    cards=[];total=count=0
+    for ref,owner,boss,item,qty,price in db.execute("select ref,owner,boss,item,qty,price from purchase_orders where state='received' order by rowid desc"):
+        status=match_status(db,ref)
+        if status.startswith('مطابق'):
+            total+=qty*price
+            count+=1
+        elif set((owner,boss)) & {'byc12','byc17','byc18','byc20'}:status='بانتظار مراجع مستقل'
+        elif u=='byc12':
+            status+=f"""<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
+            <input type=hidden name=ref value="{ref}">
+            <label>رقم الفاتورة والبند<input name=invoice maxlength=48 required></label>
+            <label>المورد<input name=vendor maxlength=80 required></label>
+            <label>رمز الصنف<input name=sku maxlength=32 required></label>
+            <label>الكمية<input type=number min=1 max=9999999 name=qty required></label>
+            <label>سعر الوحدة بالريال<input type=number min=1 max=999999999 name=price required></label>
+            <button name=action value=match>مطابقة البند</button></form>"""
+        history=''.join(f'<small>{stamp} · {actor} · {result} · {q*p:,} ريال</small>' for stamp,actor,result,q,p in db.execute('select stamp,actor,result,qty,price from invoice_reviews where ref=? order by rowid desc',(ref,)))
+        cards.append(f'<article><b>PO-{ref[:10]} · {html.escape(item)}</b><p>{status}</p><details><summary>سجل المطابقة</summary>{history}</details></article>')
+    return f'<h2>مطابقة الفواتير</h2><p>بنود مطابقة {count} من {len(cards)} · إجمالي المطابق {total:,} ريال</p><small>أدخل بيانات بند الفاتورة التجريبية لمقارنتها بالطلب والاستلام. لا تُنفّذ هذه الخطوة صرفًا أو قيدًا محاسبيًا.</small>'+(''.join(cards) or '<p>لا توجد طلبات مستلمة بعد.</p>')
 
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
@@ -376,6 +430,7 @@ class Staff:
             db.execute("create table if not exists staff_docs(ticket text primary key,owner text not null,caption text not null,contents text not null,created text default current_timestamp)")
             stock_init(db)
             po_init(db)
+            match_init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -488,12 +543,13 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action in ('sector','gate','stock','orders'):
+                        if action in ('sector','gate','stock','orders','match'):
                             if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
                                 return reply('هذا الإجراء خارج نطاق التكليف',403)
                             dest='#'+action
                             db.execute('begin immediate')
-                            if action=='orders':
+                            if action=='match':err=match_save(db,u,ticket,f)
+                            elif action=='orders':
                                 err=po_save(db,self.roles,u,ticket,f)
                             elif action=='stock' and f.get('op')==['buy']:
                                 err='سجّل الاستلام من طلب شراء موافق عليه.'
@@ -559,6 +615,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                if u in ('byc9','byc12'):sections.append(('match','مطابقة الفواتير',match_view(db,u,hidden)))
                 sections.append(('orders','طلبات الشراء',po_view(db,self.roles,u,hidden)))
                 sections.append(('sector','سجل القطاع',sector_view(db,u,hidden)))
                 if u=='byc13':sections.append(('gate','البوابة',gate_view(db,u,hidden)))
