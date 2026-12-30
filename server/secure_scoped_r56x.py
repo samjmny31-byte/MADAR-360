@@ -1,6 +1,7 @@
 """R49 scoped archive and pilot people gateway: no unfiltered HTML bootstrap or bulk RPC."""
 from secure_review_r45_next import argparse, getpass, hashlib, hmac, html, json, os, re, secrets, sqlite3, threading, time, webbrowser, SimpleCookie, BaseHTTPRequestHandler, ThreadingHTTPServer, Path, parse_qs, dump, IDLE, HARD, LOGIN_WINDOW, LOGIN_MAX, login_page, page
 from urllib.parse import unquote, quote
+import ssl
 from pilot_preflight_r56d import validate_pilot
 from protection_r54 import install, audit_guard, lease, tls_context
 from protection_r54b import check_data_directory
@@ -774,6 +775,7 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
         request_queue_size=32
         daemon_threads=False
         def __init__(self,*args):
+            self.plain_http_rejections=0
             self.worker_slots_limit=max_workers
             self.worker_slots=threading.BoundedSemaphore(max_workers)
             self.metrics_lock=threading.Lock();self.active_workers=0;self.rejected_connections=0;self.peak_workers=0
@@ -790,6 +792,23 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
         def release_worker(self):
             with self.metrics_lock:self.active_workers-=1
             self.worker_slots.release()
+        def finish_request(self,request,client_address):
+            # Reject local cleartext checks before constructing the HTTP handler.
+            # The TLS handshake stays on a bounded worker, never on the accept loop.
+            if ssl_context and self.server_address[0]=='127.0.0.1' and client_address[0]=='127.0.0.1':
+                request.settimeout(20)
+                try:
+                    request.do_handshake()
+                except ssl.SSLError as exc:
+                    if exc.reason!='HTTP_REQUEST':
+                        raise
+                    with self.metrics_lock:
+                        self.plain_http_rejections+=1
+                        count=self.plain_http_rejections
+                    if count==1 or count%3600==0:
+                        print('Rejected plain HTTP on local TLS listener; count=%d' % count,flush=True)
+                    return
+            super().finish_request(request,client_address)
         def process_request_thread(self,request,address):
             try:super().process_request_thread(request,address)
             finally:self.release_worker()
