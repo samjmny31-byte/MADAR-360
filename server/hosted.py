@@ -489,6 +489,8 @@ def fees_save(db,u,t,f):
         gross,pct,parts=field('gross'),field('pct'),field('parts')
         if not re.fullmatch('[1-9][0-9]{0,8}',gross) or not re.fullmatch('[0-9]{1,2}|100',pct) or parts not in ('1','6','8'):return 'راجع الرسوم والمنحة والأقساط.'
         gross,pct,parts=map(int,(gross,pct,parts))
+        file=db.execute('select program from adm_trial where student=? and yr=?',(student,yr)).fetchone()
+        if file and gross!=ADM_PROGRAMS[file[0]][1]:return 'الرسم لا يطابق التخصص.'
         net=(gross*(100-pct)+50)//100
         if pct<100 and net<parts:return 'الصافي أقل من عدد الأقساط.'
         args=(student,yr,gross,pct,net,parts,t,u)
@@ -498,6 +500,7 @@ def fees_save(db,u,t,f):
     elif field('op')=='PAY':
         source,amount=field('source'),field('amount')
         if not re.fullmatch('[A-Z0-9/-]{1,36}',source) or not re.fullmatch('[1-9][0-9]{0,8}',amount):return 'راجع مرجع الدفعة والمبلغ.'
+        if db.execute('select 1 from adm_registration where receipt=?',(source,)).fetchone():return 'مرجع مستخدم للتسجيل.'
         amount=int(amount)
         args=(t,source,student,yr,amount,u)
         old=db.execute('select ticket,source,student,yr,amount,actor from receipts_demo where ticket=? or source=?',(t,source)).fetchall()
@@ -543,6 +546,7 @@ def fees_view(db,u,hidden):
         <label>عدد الدفعات<select name=parts><option>6</option><option>8</option><option>1</option></select></label>
         <button name=action value=fees>حفظ خطة الرسوم</button></form></details>"""
     cash=db.execute("""select stamp,'RC-'||printf('%06d',id),amount,student||' · '||yr||' · '||source,actor from receipts_demo
+        union all select stamp,'REG-'||receipt,amount,student||' · تسجيل',actor from adm_registration
         union all select e.stamp,'PV-'||substr(j.ref,1,10),-j.amount,'تسوية مورد',e.actor from trial_journal j join voucher_events e on j.event_id=e.id
         order by 1 desc,2 desc""").fetchall()
     opening=sum(v for stamp,ref,v,desc,actor in cash if stamp[:10]<today)
@@ -556,6 +560,99 @@ def fees_view(db,u,hidden):
     <p>الخطط {len(rows)} · المتبقي على الطلاب {sum(r[4]-r[6] for r in rows):,}</p>
     <small>تقريب الصافي لأقرب ريال، وتوزيع السداد على الأقساط بالترتيب.</small>{create}{''.join(cards)}
     {('<h3>آخر 100 حركة</h3>'+history) if history else ''}"""
+
+ADM_PROGRAMS={'BYC-SP-01': ('الرعاية التنفسية', 627000), 'BYC-SP-02': ('الصيدلة', 577500), 'BYC-SP-03': ('التمريض', 577500), 'BYC-SP-04': ('القبالة والتوليد', 577500), 'BYC-SP-05': ('هندسة تكنولوجيا الطاقة المتجددة', 627000), 'BYC-SP-06': ('هندسة الميكاترونكس', 627000), 'BYC-SP-07': ('تقنية المعلومات', 627000), 'BYC-SP-08': ('الجرافيكس والملتيميديا', 627000), 'BYC-SP-09': ('الأمن السيبراني', 627000), 'BYC-SP-10': ('هندسة المركبات الكهربائية والهجينة', 627000), 'BYC-SP-11': ('نظم المعلومات المحاسبية', 462000), 'BYC-SP-12': ('إدارة الأعمال الدولية', 462000)}
+ADM_ROLES=('byc33','byc10','byc32','byc12')
+ADM_DOCS={'original':'أصل المؤهل','copy':'صورة المؤهل','identity':'الهوية','grant':'مستند المنحة وسببها','transfer':'وثيقة التحويل أو المعادلة'}
+ADM_PATHS={'first':'مستجد','transfer':'تحويل','bridge':'تكميلي'}
+def adm_init(db):
+    db.execute("""create table if not exists adm_trial(
+        student text,yr integer,program text,track text,level integer,docs text,photos integer,
+        rev integer default 1,stage text default 'open',primary key(student,yr))""")
+    db.execute("""create table if not exists adm_log(
+        ticket text primary key,student text,yr integer,actor text,op text,stamp text default(datetime('now','+3 hours')))""")
+    db.execute("""create table if not exists adm_registration(
+        student text,yr integer,receipt text unique,amount integer,actor text,stamp text default(datetime('now','+3 hours')),
+        primary key(student,yr))""")
+
+def adm_status(db,row):
+    st,y,p,track,level,docs,photos,rev,stage=row
+    plan=db.execute('select gross,grant_pct,net from tuition_demo where student=? and yr=?',(st,y)).fetchone()
+    missing=[label for k,label in ADM_DOCS.items() if (k not in ('grant','transfer') or (k=='grant' and plan and plan[1]) or (k=='transfer' and track!='first')) and k not in docs.split(',')]
+    if photos<8:missing.append('الصور '+str(photos)+'/8')
+    if not plan:missing.append('خطة الرسوم')
+    elif plan[0]!=ADM_PROGRAMS[p][1]:missing.append('اختلاف الرسم السنوي')
+    if not db.execute('select 1 from adm_registration where student=? and yr=?',(st,y)).fetchone():missing.append('رسوم التسجيل')
+    return missing,plan
+
+def adm_save(db,u,t,f):
+    def val(k):return f.get(k,[''])[0].strip()
+    st,y,op=val('student').upper(),val('yr'),val('op')
+    if u not in ADM_ROLES or not re.fullmatch('ST-[0-9]{3,8}',st) or not re.fullmatch('20[0-9]{2}',y):return 'راجع الرمز والسنة.'
+    y=int(y)
+    if db.execute('select 1 from adm_log where ticket=?',(t,)).fetchone():return 'سبق تنفيذ هذه العملية.'
+    row=db.execute('select * from adm_trial where student=? and yr=?',(st,y)).fetchone()
+    if op=='create' and u=='byc33':
+        if row:return 'الملف موجود لهذا العام.'
+        p,track,l=val('program'),val('track'),val('level')
+        if p not in ADM_PROGRAMS or track not in ADM_PATHS or l not in ('1','2','3','4') or (track=='first' and l!='1') or (track=='bridge' and l!='4'):return 'راجع التخصص والمسار والمستوى.'
+        plan=db.execute('select gross from tuition_demo where student=? and yr=?',(st,y)).fetchone()
+        if plan and plan[0]!=ADM_PROGRAMS[p][1]:return 'توجد خطة مالية مختلفة. يلزم التحقق قبل الربط.'
+        db.execute("insert into adm_trial(student,yr,program,track,level,docs,photos) values(?,?,?,?,?,'',0)",(st,y,p,track,int(l)))
+    elif not row or str(row[7])!=val('rev'):return 'حدّث الصفحة لمراجعة آخر تعديل.'
+    elif op=='docs' and u=='byc33' and row[8]=='open':
+        if not re.fullmatch('[0-9]{1,2}',val('photos')):return 'راجع عدد الصور.'
+        docs=','.join(k for k in ADM_DOCS if val(k)=='1')
+        db.execute('update adm_trial set docs=?,photos=?,rev=rev+1 where student=? and yr=?',(docs,int(val('photos')),st,y))
+    elif op=='register' and u=='byc12' and row[8]=='open':
+        receipt=val('receipt').upper()
+        if not re.fullmatch('[A-Z0-9/-]{1,36}',receipt):return 'مرجع سند غير صالح.'
+        if db.execute('select 1 from receipts_demo where source=?',(receipt,)).fetchone():return 'السند مستخدم للأقساط.'
+        cur=db.execute('insert or ignore into adm_registration(student,yr,receipt,amount,actor) values(?,?,?,35000,?)',(st,y,receipt,u))
+        if not cur.rowcount:return 'التسجيل مسدد أو المرجع مستخدم.'
+        db.execute('update adm_trial set rev=rev+1 where student=? and yr=?',(st,y))
+    elif op=='approve' and u=='byc10' and row[8]=='open':
+        if adm_status(db,row)[0]:return 'لم تكتمل شروط المراجعة.'
+        db.execute("update adm_trial set stage='approved',rev=rev+1 where student=? and yr=?",(st,y))
+    elif op=='card' and u=='byc32' and row[8]=='approved':
+        db.execute("update adm_trial set stage='card',rev=rev+1 where student=? and yr=?",(st,y))
+    else:return 'الإجراء غير متاح لهذا التكليف أو المرحلة.'
+    db.execute('insert into adm_log(ticket,student,yr,actor,op) values(?,?,?,?,?)',(t,st,y,u,op))
+
+def adm_view(db,u,hidden):
+    def start():
+        return f'<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}"><input type=hidden name=action value=admission>'
+    def choices(data):return ''.join(f'<option value="{k}">{html.escape(label)}</option>' for k,label in data.items())
+    out=['<h2>القبول والتسجيل</h2><small>محاكاة برموز افتراضية فقط · لا تدخل بيانات أشخاص حقيقيين</small>']
+    if u=='byc33':
+        out.append(start()+f"""<label>رمز الطالب<input name=student placeholder="ST-101" required></label>
+        <label>بداية العام الدراسي<input name=yr type=number min=2000 max=2099 required></label>
+        <label>التخصص<select name=program>{choices({k:v[0] for k,v in ADM_PROGRAMS.items()})}</select></label>
+        <label>المسار<select name=track>{choices(ADM_PATHS)}</select></label>
+        <label>المستوى<input name=level type=number min=1 max=4 value=1 required></label>
+        <button name=op value=create>فتح ملف</button></form>""")
+    labels={'create':'فتح الملف','docs':'مراجعة الوثائق','approve':'اعتماد تجريبي','register':'سداد التسجيل','card':'تسليم البطاقة'}
+    for row in db.execute('select * from adm_trial order by rowid desc'):
+        st,y,p,tr,l,docs,photos,rev,state=row
+        missing,plan=adm_status(db,row)
+        status='تم تسليم البطاقة' if state=='card' else 'معتمد تجريبيًا' if state=='approved' else 'ينقص الملف · '+'، '.join(missing) if missing else 'جاهز للمراجعة'
+        out.append(f'<article><b>{st} · {y}/{y+1} · {ADM_PROGRAMS[p][0]}</b><p>{ADM_PATHS[tr]} · مستوى {l} · {status}</p>')
+        base=start()+f'<input type=hidden name=student value="{st}"><input type=hidden name=yr value="{y}"><input type=hidden name=rev value="{rev}">'
+        if u=='byc33' and state=='open':
+            checks=''.join(f'<label style="display:block"><input style="width:auto" type=checkbox name={k} value=1 {"checked" if k in docs.split(",") else ""}> {v}</label>' for k,v in ADM_DOCS.items())
+            out.append(base+checks+f'<label>الصور المستلمة<input type=number name=photos value="{photos}" min=0 max=99 required></label><button name=op value=docs>حفظ الوثائق</button></form>')
+        if u=='byc12':
+            out.append(f'<p>الرسم السنوي المرجعي {ADM_PROGRAMS[p][1]:,} ريال</p>')
+            if not plan:
+                out.append(f"""<form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}"><input type=hidden name=student value="{st}"><input type=hidden name=yr value="{y}"><input type=hidden name=gross value="{ADM_PROGRAMS[p][1]}"><input type=hidden name=op value=plan>
+                <label>المنحة %<input type=number min=0 max=100 required name=pct></label><label>الدفعات<select name=parts><option>6</option><option>8</option><option>1</option></select></label><button name=action value=fees>إنشاء الخطة المالية</button></form>""")
+            else:out.append(f'<p>المنحة {plan[1]}% · الصافي {plan[2]:,} ريال</p><a href="#fees">متابعة الأقساط</a>')
+            if 'رسوم التسجيل' in missing:out.append(base+'<label>مرجع سند التسجيل التجريبي<input required name=receipt maxlength=36></label><button name=op value=register>تسجيل قبض 35,000 ريال</button></form>')
+        if u=='byc10' and not missing and state=='open':out.append(base+'<button name=op value=approve>اعتماد تجريبي</button></form>')
+        if u=='byc32' and state=='approved':out.append(base+'<button name=op value=card>تأكيد تسليم البطاقة التجريبية</button></form>')
+        out.extend(f'<small>{stamp} · {actor} · {labels[op]}</small>' for stamp,actor,op in db.execute('select stamp,actor,op from adm_log where student=? and yr=? order by rowid',(st,y)))
+        out.append('</article>')
+    return ''.join(out)
 
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
@@ -582,6 +679,7 @@ class Staff:
             match_init(db)
             voucher_init(db)
             fees_init(db)
+            adm_init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -694,12 +792,13 @@ article a,summary{color:#774b0d;font-weight:bold}
                     if not re.fullmatch('[a-f0-9]{32}',ticket):return reply('',400)
                     with db:
                         dest='#tasks' if action in ('add','finish','reopen') else '#work'
-                        if action in ('sector','gate','stock','orders','match','vouchers','fees'):
+                        if action in ('sector','gate','stock','orders','match','vouchers','fees','admission'):
                             if u not in self.roles or (action=='gate' and u!='byc13') or (action=='stock' and u!='byc11'):
                                 return reply('هذا الإجراء خارج نطاق التكليف',403)
                             dest='#'+action
                             db.execute('begin immediate')
-                            if action=='fees':err=fees_save(db,u,ticket,f)
+                            if action=='admission':err=adm_save(db,u,ticket,f)
+                            elif action=='fees':err=fees_save(db,u,ticket,f)
                             elif action=='vouchers':err=voucher_save(db,u,ticket,f)
                             elif action=='match':err=match_save(db,u,ticket,f)
                             elif action=='orders':
@@ -768,6 +867,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                if u in ADM_ROLES:sections.append(('admission','القبول والتسجيل',adm_view(db,u,hidden)))
                 if u in ('byc1','byc9','byc12'):sections.append(('fees','الرسوم والصندوق',fees_view(db,u,hidden)))
                 if u in ('byc1','byc9','byc12'):sections.append(('vouchers','سندات الصرف',voucher_view(db,u,hidden)))
                 if u in ('byc9','byc12'):sections.append(('match','مطابقة الفواتير',match_view(db,u,hidden)))
