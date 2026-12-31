@@ -125,3 +125,53 @@ summary{padding:10px 0}
  .table-wrap{border-radius:0}table{min-width:0;width:100%;table-layout:auto}table th,table td{font-size:9pt;white-space:normal;overflow-wrap:anywhere;padding:1.6mm}
  .stats{display:flex;justify-content:space-around}thead{display:table-header-group}tr,.stats,details{break-inside:avoid}details>summary{display:none}details>*:not(summary){display:block!important}h1,h2,h3{break-after:avoid}.pill{padding:0;background:none;white-space:normal}
 }
+.cellLabel{display:none}
+.courseLink{display:inline-block;text-decoration:underline;text-decoration-color:#d7b574;text-underline-offset:4px}
+td ul{padding-inline-start:18px;line-height:1.55;margin-block:4px}
+td li{margin-block:6px}
+td:has(details[data-report][open]){min-width:200px}
+.box article{padding:16px 0;border-block-end:1px solid var(--line)}
+.box article:last-child{border:none}
+.box article form{margin:9px 0}
+@media screen and (max-width:800px){
+ .table-wrap.stackable{border:none;border-radius:0;overflow:visible;background:none}
+ .stackable>table,.stackable>table>tbody,.stackable>table>tbody>tr{display:block;min-width:0;width:100%}
+ .stackable>table>thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+ .stackable>table>tbody>tr{border:1px solid var(--line);border-radius:13px;background:white;margin:0 0 15px}
+ .stackable>table>tbody>tr:not(.record)>td{display:block;padding:9px}
+ .stackable>table>tbody>tr.record>*{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:8px;align-items:center;text-align:start;min-width:0;padding:9px 12px;overflow-wrap:anywhere;border:0}
+ .stackable>table>tbody>tr.record>*:first-child{background:#f7efdf;color:#543816;border-radius:12px 12px 0 0;padding-block:13px;font-weight:700}
+ .stackable>table>tbody>tr.record>*+*{border-top:1px solid #f1ede5}
+ .record .cellLabel{display:block;font-size:.87rem;font-weight:700;color:#665338}
+ .record .cellData{min-width:0;text-align:end}
+ .record .cellData small{margin:2px 0!important;line-height:1.45}
+ .record .pill{white-space:normal}
+ .record td:has(details[data-report][open]){grid-template-columns:minmax(0,1fr)}
+ .record td:has(details[data-report][open]) .cellData{text-align:start}
+ .record summary{padding:1px 0}
+ .record button,.record .mark{min-width:0;white-space:normal}
+ .record .mark{margin-inline-start:auto}
+}
+@media print{
+ .wrap{width:100%}
+ .courseLink{color:inherit;text-decoration:none}
+ details[data-report]::details-content{content-visibility:visible!important}
+ td:has(details[data-report]){min-width:0!important;width:32%}
+ td ul{list-style:none;margin:0;padding:0}
+ td li{font-size:8.5pt;line-height:1.4}
+ td .pill{font-size:8.5pt}
+ table th,table td{padding:1mm;line-height:1.3;word-break:normal}
+ table .cellData{min-width:0}
+ .cellLabel,form[method="post"],form[method="post"] *,td:has(form[method="post"]) details{display:none!important}
+ .box:has(> form[method="post"]){display:none}
+ .box .stats b{font-size:12pt}
+ .table-wrap{overflow:visible}
+}
+td li bdi,.cellData output{white-space:nowrap}
+@media print{
+ .title+.example{padding-block:5px}
+ .box>h2:has(+ form.filters){display:none}
+ .box>form.filters+h3{margin-bottom:0}
+ .box>.stats{margin-block:6px}
+ .context,.title,.head,footer{margin-block:8px;padding-block:6px}
+}
