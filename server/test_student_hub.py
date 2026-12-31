@@ -91,10 +91,15 @@ class Services(unittest.TestCase):
         for view in hub.SAMPLE_MODES:
             html=self.req(hub.PUBLIC+'?view='+view,self.cookies['byc34']).text
             self.assertNotIn('ST-101',html)
-            self.assertNotIn('method="post"',html)
+            self.assertNotRegex(html,r'''(?i)<form\b[^>]*\bmethod\s*=\s*["']?post\b''')
             self.assertIn('data-print',html)
             self.assertIn(hub.SERVICES[view][1],html)
         self.assertIn('90.0%',self.req(hub.PUBLIC+'?view=success').text)
+        threshold=self.req(hub.PUBLIC+'?view=success&threshold=80').text
+        self.assertIn('حد النجاح لهذا العرض 80 من 100',threshold)
+        self.assertIn('class="courseLink"',threshold)
+        self.assertIn('60.0%',threshold)
+        self.assertEqual(self.req(hub.PUBLIC+'?view=semester').text.count('<details data-report>'),6)
         self.assertIn('ST-908',self.req(hub.PUBLIC+'?view=missing').text)
         self.assertNotIn('ST-905',self.req(hub.PUBLIC+'?view=missing').text)
         html=self.req(hub.PUBLIC+'?'+urlencode(dict(q='الدرجات الناقصه'))).text
