@@ -138,7 +138,7 @@ def norm(s):
 def parse(path):
     if len(path)>2500:raise ValueError()
     parsed=parse_qs(path.partition('?')[2],max_num_fields=24,errors='strict',keep_blank_values=True)
-    if any(len(v)!=1 or len(v[0])>100 or any(ord(c)<32 for c in v[0]) for v in parsed.values()):raise ValueError()
+    if any(len(v)!=1 or len(v[0])>120 or any(ord(c)<32 for c in v[0]) for v in parsed.values()):raise ValueError()
     return {k:v[0].strip() for k,v in parsed.items()}
 
 def url(base,**params):
@@ -216,11 +216,37 @@ document.addEventListener('input',e=>{
  const tr=e.target.closest('tr'), fields=[...tr.querySelectorAll('.mark')];
  tr.querySelector('output').value=fields.every(x=>x.value!==''&&x.validity.valid)?fields.reduce((a,x)=>a+Number(x.value),0):'—'
 });
-document.querySelectorAll('.table-wrap').forEach(el=>{el.tabIndex=0});
+// Leave native tables usable without JavaScript. Repeat the column names visually on small screens.
+for(const box of document.querySelectorAll('.table-wrap')){
+ box.tabIndex=0;
+ const table=box.querySelector(':scope > table');
+ if(!table||!table.tHead||!table.tBodies.length)continue;
+ const labels=Array.from(table.tHead.rows[0].cells,head=>Array.from(head.childNodes,n=>n.textContent.trim()).join(' '));
+ for(const row of table.tBodies[0].rows){
+  if(row.cells.length!==labels.length)continue;
+  for(const [i,cell] of Array.from(row.cells).entries()){
+   const data=document.createElement('div'),label=document.createElement('span');
+   data.className='cellData'; label.className='cellLabel';
+   label.textContent=labels[i]; label.setAttribute('aria-hidden','true');
+   while(cell.firstChild)data.append(cell.firstChild);
+   cell.append(label,data);
+  }
+  row.classList.add('record');
+ }
+ box.classList.add('stackable');
+}
+const unfolded=new Set();
+window.addEventListener('beforeprint',()=>{
+ for(const d of document.querySelectorAll('details[data-report]:not([open])')){
+  d.open=true;unfolded.add(d)
+ }
+});
+window.addEventListener('afterprint',()=>{for(const d of unfolded)d.open=false;unfolded.clear()});
 document.querySelectorAll('[data-print]').forEach(el=>{el.hidden=false});
 for(const form of document.querySelectorAll('form.filters')){
  form.addEventListener('change',e=>{
   if(['program','level','yr','term'].includes(e.target.name)&&form.elements.namedItem('course'))form.elements.namedItem('course').value='';
+  if(['yr','term'].includes(e.target.name)&&form.elements.namedItem('program')&&form.elements.namedItem('track'))form.elements.namedItem('program').value='';
  });
 }
 """
