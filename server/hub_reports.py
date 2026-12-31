@@ -26,7 +26,8 @@ def _e(value):
 
 def _link(base, params, label, **changes):
     query = urlencode({**params, **changes})
-    return f'<a class="btn" href="{base}?{_e(query)}">{_e(label)}</a>'
+    style = 'courseLink' if changes.get('view') == 'semester' else 'btn'
+    return f'<a class="{style}" href="{base}?{_e(query)}">{_e(label)}</a>'
 
 
 def _select(name, title, items, selected, empty=None):
@@ -194,7 +195,7 @@ def _semester(db, sql, args, names, limit):
     rows = []
     for st, p, lvl, track, total, n, hours, full, mean, approved in people:
         state = "معتمد" if approved == total else ("رصد غير مكتمل" if n < total else "غير معتمد بالكامل")
-        courses = f'<details><summary>التفاصيل ({total})</summary><ul>{"".join(details[st])}</ul></details>'
+        courses = f'<details data-report><summary>التفاصيل ({total})</summary><ul>{"".join(details[st])}</ul></details>'
         rows.append((_e(st), _e(names.get(p, p)), _e(lvl), _TRACKS.get(track, "غير محدد"),
                      _coverage(n, total), f"<bdi>{_e(hours)} / {_e(full)}</bdi>", _mean(mean),
                      f'<span class="pill">{state}</span>', courses))
@@ -255,7 +256,8 @@ def render(db, ctx):
         size = courses
         stats = [("المقررات المعتمدة", courses), coverage, average,
                  ("نسبة النجاح", _percent(passed, n))]
-        note = ("تُحتسب النسبة من الدرجات المرصودة في المقررات المعتمدة فقط. "
+        note = ((f"حد النجاح لهذا العرض {threshold:g} من 100. " if threshold is not None else "") +
+                "تُحتسب النسبة من الدرجات المرصودة في المقررات المعتمدة فقط. "
                 "تُعدّ الدرجة المساوية للحد أو الأعلى منه ناجحة لأغراض العرض. "
                 "الحد لا يغيّر النتائج الرسمية. اختر المقرر لعرض تفاصيله.")
     elif mode == "semester":
@@ -283,6 +285,8 @@ def render(db, ctx):
             out.append(_semester(*data))
         else:
             out.append(_missing(*data))
+        if last > 1:
+            out.append(f'<small>تشمل الطباعة سجلات الصفحة {page} من {last} فقط. المؤشرات تشمل كل النتائج المطابقة.</small>')
         out.append(_pages(base, q, page, last, size))
     elif total and mode == "missing":
         out.append('<p class="notice">اكتمل رصد درجات جميع المسجلين ضمن التصفية.</p>')
