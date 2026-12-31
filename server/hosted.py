@@ -10,6 +10,7 @@ from protection_r54 import tls_context
 ROLES = 'lecturer department student guardian audit control dean'.split()
 
 import os,html,json,re
+import student_hub as hub
 from pathlib import Path
 TEMPLATES=[r['code']+' · '+r['name'] for r in json.loads(Path(__file__).with_name('SOURCE_DATA_R10.json').read_text(encoding='utf8'))['forms']]
 from datetime import date,datetime,timezone,timedelta
@@ -766,6 +767,7 @@ def study_save(db,u,t,f):
         if not course:return 'المقرر غير موجود.'
         yr,p,l,term,teacher=course
         test=db.execute("select e.stage,x.day,x.finish from exam_trial e join study_class x on x.id=e.lesson where e.course=?",(cid,)).fetchone()
+        if op=='score' and hub.hub_grades.has_plan(db,cid):return 'أدخل درجات بنود هذا المقرر من نظام معلومات الطلبة.'
         if test and op=='exam':return 'سبق تحديد الاختبار.'
         if test and op in ('score','enroll') and test[0] in ('submit','approve'):return 'كشف النتائج مغلق.'
         if test and op=='score':
@@ -848,7 +850,11 @@ def study_view(db,u,hidden):
         if u=='byc34':
             scores=dict(db.execute('select student,score from study_score where course=?',(cid,)))
             pending=[s for s in students if s not in scores]
-            if pending:out.append(form('score',cid)+f'<label>الطالب<select name=student>{opts((s,s) for s in pending)}</select></label><label>الدرجة التجريبية<input name=score type=number min=0 max=100 required></label><button>رصد الدرجة</button></form>')
+            period=hub.current(db)[0]
+            if period and (yr,term)<=period:
+                mode='current' if (yr,term)==period else 'past'
+                out.append(f'<a href="/staff/services?view={mode}&amp;course={cid}">توزيع الدرجات ورصد البنود</a>')
+            if pending and not hub.hub_grades.has_plan(db,cid):out.append(form('score',cid)+f'<label>الطالب<select name=student>{opts((s,s) for s in pending)}</select></label><label>الدرجة التجريبية<input name=score type=number min=0 max=100 required></label><button>رصد الدرجة</button></form>')
             out.append(''.join(f'<small>{s} · {v}/100</small>' for s,v in scores.items()))
         out.append('</article>')
     if u=='byc34':
@@ -878,7 +884,9 @@ def exam_save(db,u,t,f):
     if len(note)>180 or (op in ('return','correct') and not note):return 'أدخل السبب في 180 حرفًا أو أقل.'
     if status not in {'submit':('draft','return'),'correct':('draft','return'),'approve':('submit',),'return':('submit',)}[op]:return 'المرحلة لا تسمح بهذا الإجراء.'
     st=old=new=None
+    if op=='correct' and hub.hub_grades.has_plan(db,cid):return 'يُصحَّح هذا المقرر من بنود التقييم فقط.'
     if op in ('submit','approve'):
+        if not hub.hub_grades.complete(db,cid):return 'تحقق من اكتمال البنود ومطابقة مجاميع الدرجات قبل الإحالة أو الاعتماد.'
         n,m=db.execute('select count(*),count(s.score) from study_roster r left join study_score s using(course,student) where r.course=?',(cid,)).fetchone()
         if not n or n!=m:return 'يجب اكتمال درجات جميع المسجلين قبل الإحالة.'
     if op=='correct':
@@ -906,12 +914,16 @@ def exam_view(db,u,hidden):
             out.append(f'<p>{day} · {start//60:02d}:{start%60:02d} – {end//60:02d}:{end%60:02d} · {room} · {EXAM_LABEL[status]}</p>')
             if u=='byc34' or (u=='byc2' and status in ('submit','approve')):
                 scores=db.execute('select r.student,s.score from study_roster r left join study_score s using(course,student) where r.course=? order by r.student',(cid,)).fetchall()
+                planned=hub.hub_grades.has_plan(db,cid)
+                out.append(f'<a href="/staff/services?view=details&amp;course={cid}">تفاصيل درجات المقرر</a>')
                 for student,score in scores:
                     out.append(f'<p>{student} · {score if score is not None else "لم ترصد"}</p>')
-                    if u=='byc34' and status in ('draft','return') and score is not None:
+                    if u=='byc34' and not planned and status in ('draft','return') and score is not None:
                         out.append('<details><summary>تصحيح الدرجة</summary>'+form('exams')+f'<input type=hidden name=student value="{student}"><label>الدرجة الجديدة<input type=number name=score min=0 max=100 required></label><label>السبب<input name=note maxlength=180 required></label><button name=op value=correct>حفظ التصحيح</button></form></details>')
                 if u=='byc34' and status in ('draft','return'):
-                    out.append('<a href="#study">رصد الدرجات</a>'+form('exams')+'<button name=op value=submit>إحالة للعمادة</button></form>')
+                    mode='current' if hub.current(db)[0]==(yr,term) else 'past'
+                    target=f'/staff/services?view={mode}&amp;course={cid}' if planned else '#study'
+                    out.append(f'<a href="{target}">رصد الدرجات</a>'+form('exams')+'<button name=op value=submit>إحالة للعمادة</button></form>')
                 if u=='byc2' and status=='submit':
                     out.append(form('exams')+'<label>ملاحظة مطلوبة عند الإعادة<input name=note maxlength=180></label><button name=op value=approve>اعتماد تجريبي</button> <button name=op value=return>إعادة</button></form>')
                 for actor,op,note,st,old,new,stamp in db.execute('select actor,op,note,student,old_score,new_score,stamp from exam_review where course=? order by rowid',(cid,)):
@@ -996,7 +1008,7 @@ def campus_login_page(msg=''):
     <label>تأكيد كلمة المرور<input dir="ltr" type="password" name="confirm" maxlength="128" autocomplete="new-password" required></label>
     <button name="op" value="activate">تفعيل ودخول</button></form></details>
     <h2>استعراض دون حساب</h2><small>أمثلة ثابتة ومنفصلة عن سجلات الكلية</small>
-    <nav><a href="/campus/tour">جولة في 9 أدوار</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>
+    <nav><a href="/student-services">نظام معلومات الطلبة</a><a href="/campus/tour">جولة في 9 أدوار</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>
     <a href="/campus/tour/download" download>تنزيل الجولة لعرضها دون إنترنت</a></section>'''
 
 def campus_tiles(items):
@@ -1106,6 +1118,14 @@ def campus_view(db,code,yr,hidden,selected_lesson=None):
             tag='اختبار' if exam else 'محاضرة'
             if not exam and student:tag+=' · '+(html.escape(marks.get(lid,'لم يُرصد')) if started else 'لم تبدأ')
             out.append(f'<div class="item"><div><b>{titles[cid]}</b><small><bdi>{day} · {start//60:02d}:{start%60:02d} – {end//60:02d}:{end%60:02d}</bdi> · قاعة <bdi>{html.escape(room)}</bdi></small></div><span class="pill">{tag}</span></div>')
+            if hidden and not exam:
+                if student:out[-1]=out[-1].replace('<div class="item">',f'<div class="item" id="l{lid}">',1)
+                badge=hub.hub_lectures.badge(db,lid)
+                if badge:out.append(badge)
+                if not student:
+                    controls=hub.hub_lectures.controls(db,lid,f'{code}-{yr}',hidden)
+                    if controls:out.append(controls)
+                    if controls and badge:out.append(hub.qr_link(lid))
             if not exam and started and not student:
                 if not hidden or selected_lesson==lid:
                     out.append(campus_register(db,cid,lid,hidden))
@@ -1118,6 +1138,7 @@ def campus_view(db,code,yr,hidden,selected_lesson=None):
             join study_course c on c.id=s.course where s.student=? and c.yr=?""",(code,yr)))
     weighted=units=approved=0
     for cid,k,title,credit,term,p,lvl in courses:
+        breakdown=''
         if student:
             if cid in grades:
                 score=grades[cid]
@@ -1125,9 +1146,12 @@ def campus_view(db,code,yr,hidden,selected_lesson=None):
                 weighted+=credit*score
                 units+=credit
                 note=f'<bdi>{score} / 100</bdi>'
+                if hidden:
+                    parts=hub.hub_grades.student_parts(db,cid,code)
+                    if parts:breakdown='<details><summary>تفاصيل الدرجة المعتمدة</summary>'+''.join(f'<p>{html.escape(label)} · <bdi>{points} / {cap}</bdi></p>' for label,points,cap in parts)+'</details>'
             else:note='بانتظار الاعتماد'
         else:note=f'{html.escape(ADM_PROGRAMS[p][0])} · المستوى {lvl}'
-        out.append(f'<div class="item"><div><b>{titles[cid]}</b><small>الفصل {term} · الساعات {credit}</small></div><span class="pill">{note}</span></div>')
+        out.append(f'<div class="item"><div><b>{titles[cid]}</b><small>الفصل {term} · الساعات {credit}</small></div><span class="pill">{note}</span></div>{breakdown}')
     if student and courses:
         if approved==len(courses) and units:out.append(f'<p>المتوسط الموزون بالساعات لهذا العام · <bdi>{weighted/units:.2f}%</bdi></p>')
         else:out.append('<small>يظهر المتوسط الموزون بعد اعتماد جميع نتائج العام.</small>')
@@ -1227,6 +1251,8 @@ def campus_sample(lecturer):
 
 def campus_handle(app,h,body):
     def reply(inner='',status=200,token=None):
+        if inner and selected_lesson and 'value="login"' in inner:
+            inner=inner.replace('action="/campus">',f'action="/campus"><input type="hidden" name="focus" value="{selected_lesson}">')
         data=campus_page(inner).encode('utf-8') if inner else b''
         h.send_response(status)
         h.send_header('Cache-Control','no-store')
@@ -1240,11 +1266,12 @@ def campus_handle(app,h,body):
             h.send_header('Set-Cookie','__Host-campus='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
         if status==303:
             location='/campus'
-            if token is None and selected_lesson is not None:location+=f'?lesson={selected_lesson}#l{selected_lesson}'
+            if token!='' and selected_lesson is not None:location+=f'?lesson={selected_lesson}#l{selected_lesson}'
             h.send_header('Location',location)
         h.end_headers()
         h.wfile.write(data)
         return True
+    selected_lesson=None
     if h.path in ('/campus/tour','/campus/tour/download'):
         if body is not None:return reply('للعرض فقط',405)
         data=Path(__file__).with_name('campus-tour.html').read_bytes()
@@ -1296,6 +1323,7 @@ def campus_handle(app,h,body):
     key=cookies['__Host-campus'].value if '__Host-campus' in cookies else ''
     with closing(sqlite3.connect(app.path)) as db:
         if op in ('login','activate'):
+            if re.fullmatch(r'[1-9][0-9]{0,9}',field('focus')):selected_lesson=int(field('focus'))
             login=field('user').strip().upper()
             match=CAMPUS_ID.fullmatch(login)
             invalid='تعذر الدخول. تحقق من اسم المستخدم والسنة وبيانات الدخول أو اطلب رمزًا جديدًا.'
@@ -1339,16 +1367,16 @@ def campus_handle(app,h,body):
             if op=='logout':
                 forget(key)
                 return reply('',303,'')
-            if op!='mark' or not code.startswith('LE-'):return reply('خارج نطاق الحساب. <a href="/campus">عودة</a>',403)
+            if op not in ('mark','lecture_open','lecture_close') or not code.startswith('LE-'):return reply('خارج نطاق الحساب. <a href="/campus">عودة</a>',403)
             with db:
                 db.execute('begin immediate')
-                error=campus_mark(db,code,yr,f)
+                error=campus_mark(db,code,yr,f) if op=='mark' else hub.hub_lectures.save(db,login,field('ticket'),f)
                 if error:
                     db.rollback()
                     return reply(html.escape(error)+' <a href="/campus">عودة للكشف</a>',400)
             if not save():return reply('تعذر تأكيد الحفظ.',503)
             selected_lesson=int(field('lesson'))
-            app.campus_notices[key]='حُفظ الحضور. راجع العدد في كشف المحاضرة.'
+            app.campus_notices[key]='حُفظ الحضور. راجع العدد في كشف المحاضرة.' if op=='mark' else 'حُدّثت حالة الجلسة.'
             return reply('',303)
         hidden=f'<input type="hidden" name="csrf" value="{csrf}">'
         notice=app.campus_notices.pop(key,'')
@@ -1358,6 +1386,7 @@ class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
     def __init__(self,path,state,seed):
         self.path,self.state=path,state
+        self.hub_notice={}
         self.tokens,self.tries={},{}
         self.campus_tokens,self.campus_tries,self.campus_notices={},{},{}
         self.failed=False
@@ -1385,6 +1414,7 @@ class Staff:
             study_init(db)
             exam_init(db)
             campus_init(db)
+            hub.init(db)
             gate_init(db)
             db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
@@ -1393,6 +1423,9 @@ class Staff:
         print('Staff login ready: 51 independent identities',flush=True)
 
     def handle(self,h,body):
+        route=h.path.partition('?')[0]
+        if route==hub.PUBLIC:return hub.public(h,body,(adm_init,study_init,exam_init),ADM_PROGRAMS)
+        services=route==hub.PRIVATE
         if h.path=='/campus' or h.path.startswith(('/campus/','/campus?')):return campus_handle(self,h,body)
         issued=None
         dest=''
@@ -1444,8 +1477,8 @@ article a,summary{color:#774b0d;font-weight:bold}
             return True
         if body is not None:
             if len(body)>32768:return reply('حجم النص كبير',413)
-            if h.headers.get_content_type()!='application/x-www-form-urlencoded':return False
-            try:f=parse_qs(body.decode(),max_num_fields=16)
+            if h.headers.get_content_type()!='application/x-www-form-urlencoded':return reply('طلب غير صالح',415) if services else False
+            try:f=parse_qs(body.decode(),max_num_fields=96 if services else 16,errors='strict',keep_blank_values=services)
             except ValueError:return reply('طلب غير صالح',400)
             if any(len(v)!=1 for v in f.values()):return reply('طلب غير صالح',400)
         now=time.monotonic()
@@ -1467,7 +1500,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             return reply('',303,key)
         file=re.fullmatch(r'/staff[?]file=([a-f0-9]{32})',h.path)
         export=re.fullmatch(r'/staff[?]admit=(ST-[0-9]{3,8})-(20[0-9]{2})',h.path)
-        if h.path!='/staff' and not file and not export:return False
+        if h.path!='/staff' and not services and not file and not export:return False
         cookies=SimpleCookie()
         try:cookies.load(h.headers.get('Cookie',''))
         except Exception:return reply('',400)
@@ -1476,6 +1509,9 @@ article a,summary{color:#774b0d;font-weight:bold}
         if expiry<=now or self.failed:return reply('',303,'')
         with closing(sqlite3.connect(self.path)) as db:
             proof,temp=db.execute('select proof,temporary from staff_login where uid=?',(u,)).fetchone()
+            if services:
+                if temp:return reply('غيّر كلمة المرور المؤقتة أولًا. <a href="/staff">متابعة</a>',403)
+                return hub.private(self,h,db,u,csrf,key,f if body is not None else None,ADM_PROGRAMS,campus_admin_view)
             if export:
                 if temp or body is not None or u!='byc33' or u not in self.roles:return reply('غير متاح',403)
                 row=db.execute("select student,yr,program,track,level from adm_trial where student=? and yr=? and stage in ('approved','card')",export.groups()).fetchone()
@@ -1641,6 +1677,9 @@ article a,summary{color:#774b0d;font-weight:bold}
         menu=[('home','الرئيسية'),('work','المعاملات'),('tasks','المهام'),('forms','النماذج'),('files','ملفاتي'),('reports','التقارير'),('account','حسابي')]
         menu[1:1]=[(k,label) for k,label,_ in sections]
         nav=''.join(f'<a href="#{k}">{v}</a>' for k,v in menu)
+        hub_link='<a href="/staff/services">نظام معلومات الطلبة</a>' if u in self.roles and u in hub.SCOPES else '<a href="/student-services">عرض خدمات الطلبة</a>'
+        nav+=hub_link
+        shortcuts=hub_link+shortcuts
         active=''.join(f'.shell:has(#{k}:target) a[href="#{k}"]' + '{background:#f3dba5;color:#372611}' for k,v in menu)
         return reply(f'''<style>{active}</style><div class=shell><aside><strong>مدار 360</strong><small>كلية بلقيس اليمن</small>
         <nav>{nav}</nav>{logout}</aside><div class=surface>
@@ -1722,7 +1761,7 @@ def start():
                         return self.send_error(400)
                     if self.command=='GET':
                         route,sep,query=self.path.partition('?')
-                        if route.rstrip('/') in ('/login','/staff','/campus','/campus/tour','/campus/tour/download','/campus/student-sample','/campus/lecturer-sample') and (not sep or query=='utm_source=chatgpt.com'):
+                        if route.rstrip('/') in (hub.PUBLIC,hub.PRIVATE,'/login','/staff','/campus','/campus/tour','/campus/tour/download','/campus/student-sample','/campus/lecturer-sample') and (not sep or query=='utm_source=chatgpt.com'):
                             self.path=route.rstrip('/')
                         if self.path in CAMPUS_FONTS:
                             font=CAMPUS_FONTS[self.path]
@@ -1751,14 +1790,14 @@ def start():
                         headers['Content-Type']=self.headers.get('Content-Type','')
                         for k in self.headers:
                             if k.lower().startswith(('x-csrf','x-madar-')):headers[k]=self.headers[k]
-                    if staff and (self.path in ('/staff','/login','/campus') or self.path.startswith(('/campus/','/campus?','/staff?file=','/staff?admit='))) and staff.handle(self,body):return
+                    if staff and (self.path.partition('?')[0] in (hub.PUBLIC,hub.PRIVATE) or self.path in ('/staff','/login','/campus') or self.path.startswith(('/campus/','/campus?','/staff?file=','/staff?admit='))) and staff.handle(self,body):return
                     c=http.client.HTTPSConnection('127.0.0.1',inner.server_port,context=ctx,timeout=20)
                     try:
                         c.request(self.command,self.path,body,headers)
                         r=c.getresponse()
                         data=r.read()
                         if staff and self.command=="GET" and self.path=="/login" and r.status==200:
-                            link='<a class="md-preview" href="/campus">بوابة الطالب والمحاضر</a>'.encode()
+                            link='<a class="md-preview" href="/campus">بوابة الطالب والمحاضر</a><a class="md-preview" href="/student-services">نظام معلومات الطلبة</a>'.encode()
                             data=data.replace(b'</form>',b'</form>'+link,1)
                         if self.command=="POST" and r.status<400:
                             try:state.save()
