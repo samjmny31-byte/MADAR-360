@@ -118,13 +118,6 @@ summary{padding:10px 0}
 @media(max-width:510px){.serviceGrid{grid-template-columns:minmax(0,1fr)}.service{position:relative;padding-inline-start:72px}.service h3{margin-top:3px}.symbol{position:absolute;inset-inline-start:16px;top:20px;width:42px;height:42px}.go{font-size:.88rem}.title h1{font-size:1.23rem}.title button svg{display:none}}
 @media(max-width:370px){.filters{grid-template-columns:minmax(0,1fr)}.art{display:none}.hero p{max-width:none}.title h1 .icon{display:none}.tools{gap:12px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-@media print{
- @page{size:auto;margin:12mm}
- body{background:white;color:black;font-size:10pt}.wrap{width:100%}.tools,.skip,.crumb,.btn,.filters,.links,button,.search,.art,.go,.categories,.journey{display:none!important}
- .box,.stats>div,.service,.table-wrap,.hero{background:white;color:black;border:none;box-shadow:none;padding:2mm 0;margin:0;overflow:visible}
- .table-wrap{border-radius:0}table{min-width:0;width:100%;table-layout:auto}table th,table td{font-size:9pt;white-space:normal;overflow-wrap:anywhere;padding:1.6mm}
- .stats{display:flex;justify-content:space-around}thead{display:table-header-group}tr,.stats,details{break-inside:avoid}details>summary{display:none}details>*:not(summary){display:block!important}h1,h2,h3{break-after:avoid}.pill{padding:0;background:none;white-space:normal}
-}
 .cellLabel{display:none}
 .courseLink{display:inline-block;text-decoration:underline;text-decoration-color:#d7b574;text-underline-offset:4px}
 td ul{padding-inline-start:18px;line-height:1.55;margin-block:4px}
@@ -152,26 +145,44 @@ td:has(details[data-report][open]){min-width:200px}
  .record button,.record .mark{min-width:0;white-space:normal}
  .record .mark{margin-inline-start:auto}
 }
-@media print{
- .wrap{width:100%}
- .courseLink{color:inherit;text-decoration:none}
- details[data-report]::details-content{content-visibility:visible!important}
- td:has(details[data-report]){min-width:0!important;width:32%}
- td ul{list-style:none;margin:0;padding:0}
- td li{font-size:8.5pt;line-height:1.4}
- td .pill{font-size:8.5pt}
- table th,table td{padding:1mm;line-height:1.3;word-break:normal}
- table .cellData{min-width:0}
- .cellLabel,form[method="post"],form[method="post"] *,td:has(form[method="post"]) details{display:none!important}
- .box:has(> form[method="post"]){display:none}
- .box .stats b{font-size:12pt}
- .table-wrap{overflow:visible}
-}
 td li bdi,.cellData output{white-space:nowrap}
 @media print{
- .title+.example{padding-block:5px}
- .box>h2:has(+ form.filters){display:none}
- .box>form.filters+h3{margin-bottom:0}
- .box>.stats{margin-block:6px}
+ @page{size:auto;margin:12mm}
+ body{background:white;color:black;font-size:10pt;overflow-wrap:normal;word-break:normal}
+ .wrap{width:100%}
+ .tools,.skip,.crumb,.btn,.filters,.links,button,.search,.art,.go,.categories,.journey,
+ .cellLabel,form[method="post"],form[method="post"] *,td:has(form[method="post"]) details{display:none!important}
+ .box:has(> form[method="post"]),.box>h2:has(+ form.filters){display:none}
+ .box,.stats>div,.service,.table-wrap,.hero{background:white;color:black;border:none;box-shadow:none;padding:2mm 0;margin:0;overflow:visible}
  .context,.title,.head,footer{margin-block:8px;padding-block:6px}
+ .context,.box .muted{font-size:9pt}
+ .title h1{font-size:15pt}
+ .example{margin:3mm 0;padding-block:5px}
+ .box{padding-top:1mm}
+ .box>h3{font-size:11pt}
+ .box>form.filters+h3{margin-bottom:0}
+ .stats{display:flex;justify-content:space-around}
+ .stats b,.stats small{white-space:nowrap}
+ .box .stats b{font-size:12pt}
+ .box .stats,.box>p{margin-block:2mm}
+ .courseLink{color:inherit;text-decoration:none}
+ .table-wrap{border-radius:0;margin-block:2mm}
+ table{min-width:0;width:100%;table-layout:auto}
+ table th,table td{font-size:8.5pt;white-space:normal;overflow-wrap:normal;word-break:normal;padding:1.4mm 1mm;line-height:1.3}
+ table .cellData{min-width:0}
+ thead{display:table-header-group}
+ tr,.stats,details{break-inside:avoid}
+ h1,h2,h3{break-after:avoid}
+ details>summary{display:none}
+ details>*:not(summary){display:block!important}
+ details[data-report]::details-content{content-visibility:visible!important}
+ td:has(details[data-report]){min-width:0!important;width:36%}
+ td ul{list-style:none;margin:0;padding:0}
+ td .cellData>ul,td li{line-height:1.3}
+ td ul li{font-size:8.5pt;margin-block:2px}
+ td ul li bdi{font-weight:700}
+ .pill{padding:0;background:none;white-space:normal}
+ td .pill{font-size:8.5pt}
+ td ul .pill{font-size:7.5pt;white-space:nowrap}
+ footer{font-size:8pt}
 }
