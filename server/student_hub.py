@@ -255,15 +255,18 @@ def document(ctx,body,title,nonce):
     demo,base=ctx['demo'],ctx['base']
     account=('<a href="/campus">بوابة الطالب والمحاضر</a><a class="btn" href="/login">دخول الموظفين</a>' if demo else
              f'<a href="/staff">مساحة الموظف</a><form action="/staff" method="post">{ctx["hidden"]}<button class="btn" name="logout" value="1">خروج</button></form>')
+    if ctx.get('portal'):
+        account=f'<a href="/campus">بوابتي الأكاديمية</a><form action="/campus" method="post">{ctx["hidden"]}<button class="btn" name="op" value="logout">خروج</button></form>'
+    term='بتوقيت صنعاء' if ctx.get('trace') else period_label(ctx['period'])
     role='عرض تفاعلي · بيانات افتراضية' if demo else escape(ctx['role'])+' · بيئة مراجعة'
     return f'''<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-    <title>{escape(title)} | مدار 360</title><style>{css()}</style></head><body>
+    <title>{escape(title)} | مدار 360</title><style>{css()}{ctx.get('extra_style','')}</style></head><body>
     <a href="#main" class="skip">انتقل إلى المحتوى</a>
     <header><div class="wrap head"><a class="brand" href="{base}">{brand()}<b>مدار 360</b></a>
     <nav class="tools" aria-label="روابط النظام">{account}</nav></div></header>
     <main id="main" class="wrap"><div class="context"><span class="scope">{role}</span>
-    <span class="term">{icon('calendar')} {period_label(ctx['period'])}</span></div>{body}</main>
+    <span class="term">{icon('calendar')} {term}</span></div>{body}</main>
     <footer class="wrap"><span>مدار 360 · كلية بلقيس اليمن للعلوم الصحية والتكنولوجيا</span>
     <span>{'هذه العينة منفصلة عن حسابات الكلية ولا تحفظ أي تغيير.' if demo else 'بيئة المراجعة · استخدم بيانات اختبار فقط.'}</span></footer>
     <script nonce="{nonce}">{SCRIPT}</script></body></html>'''
@@ -304,7 +307,7 @@ def home(ctx):
     else:body+=f'<section class="box"><p>لم نجد خدمة تطابق البحث ضمن هذا التصنيف.</p><a class="btn" href="{base}">كل الخدمات</a></section>'
     if not public and not ctx['period'] and ctx['user'] in ('byc22','byc34'):
         body+='<p class="notice">حدّدوا الفترة الأكاديمية من حساب الشؤون الأكاديمية لتفعيل الرصد حسب الفصل.</p>'
-    if public:body+='<div class="journey"><b>من الاستفسار حتى النتيجة</b><a href="/campus/tour">استعرض رحلة الطالب في تسعة أدوار ←</a></div>'
+    if public:body+='<div class="journey"><b>من الاستفسار حتى النتيجة</b><a href="/operations">متابعة العمليات والأصناف</a><a href="/campus/tour">استعرض رحلة الطالب في تسعة أدوار ←</a></div>'
     return body
 
 def access(db,ctx):

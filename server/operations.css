@@ -1,0 +1,50 @@
+.trace .title{margin-bottom:7px}
+.traceIntro{font-size:1.04rem;max-width:72ch;margin-bottom:18px}
+.traceTabs{display:flex;gap:8px;flex-wrap:wrap;border-block-end:1px solid var(--line);padding-block-end:16px;margin-block:18px}
+.traceTabs a{display:flex;gap:8px;justify-content:center;align-items:center;min-height:46px;padding:9px 20px;border-radius:12px;color:#6a4820;background:white;border:1px solid #dfd1ba}
+.traceTabs a[aria-current]{color:white;background:#694119;border-color:#694119}
+.traceTabs .icon{width:21px;height:21px}
+.trace .sampleNote{font-size:.95rem;color:#704b1c;margin:12px 0 18px}
+.tracePair summary{font-size:1.04rem;padding:4px 0}
+.tracePair[open] summary{margin-bottom:10px}
+.pairCode{display:inline-block;font-weight:700;font-size:clamp(1.18rem,4vw,1.8rem);letter-spacing:.12em;color:var(--deep);background:#fcf2da;border:1px solid #e3cd9d;padding:10px 16px;border-radius:12px;font-family:monospace}
+.trace .stats b{font-size:clamp(1.15rem,2.1vw,1.65rem)}
+.trace .stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+.trace .stats>div{min-width:0}
+.trace .tracePair{border-inline-start:4px solid #bb8e46}
+.trace .box .line{min-width:0}
+.trace a{overflow-wrap:anywhere}
+.trace .links a{display:inline-flex;align-items:center;min-height:44px}
+.trace .pill{white-space:normal}
+@media screen and (max-width:650px){
+ .traceTabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px}
+ .traceTabs a{flex-direction:column;gap:4px;padding:10px 4px;text-align:center;font-size:.87rem}
+ .trace .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .trace .stats small{white-space:normal}
+ .trace .stats>div{padding:12px}
+ .traceIntro{font-size:.94rem}
+ .trace .filters{grid-template-columns:1fr}
+ .trace .journey{align-items:start;flex-direction:column}
+}
+@media print{
+ .traceTabs,.tracePair,.traceIntro{display:none!important}
+ .trace .stats{display:flex;flex-wrap:wrap;gap:4mm}
+ .trace .stats>*{max-width:40%;overflow-wrap:break-word}
+ .trace .stats b,.trace .stats small{white-space:normal}
+ .trace .stats b{font-size:11pt}
+ .trace .sampleNote{margin-block:5px}
+ .trace .box h2{display:block}
+ .trace article{break-inside:avoid}
+}
+.trace td bdi,.trace td code,.trace td .cellData{overflow-wrap:anywhere}
+.trace .table-wrap td details bdi{display:inline-block;max-width:16ch;font-size:.88em}
+.trace td small{max-width:34ch}
+.trace h2:has(+form.filters){font-size:1.04rem;color:var(--muted)}
+@media print{
+ .trace td bdi,.trace td code{font-size:8pt}
+ .trace .table-wrap td details bdi{max-width:13ch}
+ .trace .stats small{line-height:1.4}
+ .trace .links{display:block!important;font-size:9pt}
+ .trace .links a,.trace .box:has(>form.filters){display:none!important}
+ .trace td:has(details[data-report]){width:auto}
+}

@@ -11,6 +11,8 @@ ROLES = 'lecturer department student guardian audit control dean'.split()
 
 import os,html,json,re
 import student_hub as hub
+import operations
+import trace_link
 from pathlib import Path
 TEMPLATES=[r['code']+' · '+r['name'] for r in json.loads(Path(__file__).with_name('SOURCE_DATA_R10.json').read_text(encoding='utf8'))['forms']]
 from datetime import date,datetime,timezone,timedelta
@@ -272,7 +274,10 @@ def gate_view(db,u,hidden):
     <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
     <label>رمز الشخص<input dir=ltr name=code maxlength=11 required placeholder="ST-001"></label>
     <label>الحركة والسبب<select name=event required><option value="">اختر الحركة</option>{choices}</select></label>
+    <label>رمز ربط الزيارة عند الدخول فقط (اختياري)<input dir="ltr" type="text" name="pair" autocomplete="off" maxlength="12" pattern="[A-Fa-f0-9]{{12}}" placeholder="12 خانة"></label>
+    <small>يعرض صاحب الحساب الرمز بنفسه من «سجل يومي». تحقّق من هوية حامل الرمز ومن مطابقة رمز الشخص قبل التسجيل. لا تطلب كلمة المرور.</small>
     <button name=action value=gate>تسجيل الحركة</button></form>
+    <a href="/staff/trace?view=gate">استعلام عن زيارات شخص وتوقيتها</a>
     <h3>داخل الكلية الآن ({len(inside)})</h3><p>{current or 'لا توجد زيارات مفتوحة.'}</p>
     <h3>آخر 100 حركة</h3>{''.join(cards) or 'لا توجد حركات.'}</section>"""
 
@@ -1008,7 +1013,7 @@ def campus_login_page(msg=''):
     <label>تأكيد كلمة المرور<input dir="ltr" type="password" name="confirm" maxlength="128" autocomplete="new-password" required></label>
     <button name="op" value="activate">تفعيل ودخول</button></form></details>
     <h2>استعراض دون حساب</h2><small>أمثلة ثابتة ومنفصلة عن سجلات الكلية</small>
-    <nav><a href="/student-services">نظام معلومات الطلبة</a><a href="/campus/tour">جولة في 9 أدوار</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>
+    <nav><a href="/student-services">نظام معلومات الطلبة</a><a href="/operations">متابعة العمليات</a><a href="/campus/tour">جولة في 9 أدوار</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>
     <a href="/campus/tour/download" download>تنزيل الجولة لعرضها دون إنترنت</a></section>'''
 
 def campus_tiles(items):
@@ -1097,7 +1102,7 @@ def campus_view(db,code,yr,hidden,selected_lesson=None):
         out.append(f'<form method="post" action="/campus">{hidden}<button name="op" value="logout">تسجيل الخروج</button></form></div><p class="note">بيئة مراجعة · بيانات اختبار فقط</p>')
     else:
         out.append('</div><p class="note">عرض توضيحي للقراءة فقط · جميع السجلات افتراضية</p><nav><a href="/campus">تسجيل الدخول</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>')
-    out.append('<nav><a href="#timetable">الجدول والحضور</a><a href="#courses">المقررات'+(' والنتائج</a><a href="#statement">كشف الحساب' if student else '')+'</a></nav>')
+    out.append('<nav>'+('<a href="/campus/trace">سجل يومي</a>' if hidden else '<a href="/operations">متابعة العمليات</a>')+'<a href="#timetable">الجدول والحضور</a><a href="#courses">المقررات'+(' والنتائج</a><a href="#statement">كشف الحساب' if student else '')+'</a></nav>')
     marks=dict(db.execute("""select m.lesson,m.status from study_mark m join study_class x on x.id=m.lesson
         join study_course c on c.id=x.course where m.student=? and c.yr=?""",(code,yr))) if student else {}
     lectures=[lid for lid,_,day,start,_,_,exam in schedule if not exam and (day,start)<=clock]
@@ -1294,7 +1299,8 @@ def campus_handle(app,h,body):
         if body is not None:return reply('للعرض فقط',405)
         return reply(campus_sample(h.path=='/campus/lecturer-sample'))
     focus=re.fullmatch(r'/campus[?]lesson=([1-9][0-9]{0,9})',h.path)
-    if h.path!='/campus' and not (focus and body is None):return reply('المسار غير متاح',404)
+    trace=h.path.partition('?')[0]==operations.CAMPUS
+    if h.path!='/campus' and not trace and not (focus and body is None):return reply('المسار غير متاح',404)
     selected_lesson=int(focus[1]) if focus else None
     def save():
         try:app.state.save()
@@ -1322,7 +1328,7 @@ def campus_handle(app,h,body):
     except Exception:return reply('طلب غير صالح',400)
     key=cookies['__Host-campus'].value if '__Host-campus' in cookies else ''
     with closing(sqlite3.connect(app.path)) as db:
-        if op in ('login','activate'):
+        if not trace and op in ('login','activate'):
             if re.fullmatch(r'[1-9][0-9]{0,9}',field('focus')):selected_lesson=int(field('focus'))
             login=field('user').strip().upper()
             match=CAMPUS_ID.fullmatch(login)
@@ -1362,6 +1368,8 @@ def campus_handle(app,h,body):
         if not db.execute("select 1 from campus_login where code=? and yr=? and rev=? and phase='active'",(code,yr,rev)).fetchone() or not campus_eligible(db,code,yr):
             forget(key)
             return reply('',303,'')
+        if trace:
+            return operations.private(app,h,db,login,csrf,key,f if body is not None else None,operations.CAMPUS,GATE_TYPES,GATE_EVENTS)
         if body is not None:
             if field('csrf')!=csrf:return reply('تغيّرت الجلسة. <a href="/campus">عودة</a>',403)
             if op=='logout':
@@ -1382,10 +1390,36 @@ def campus_handle(app,h,body):
         notice=app.campus_notices.pop(key,'')
         return reply(('<p role="status" class="note">'+notice+'</p>' if notice else '')+campus_view(db,code,yr,hidden,selected_lesson))
 
+def staff_schema(db,demo=False):
+    db.execute('create table if not exists staff_login(uid text primary key, proof blob not null check(length(proof)=48), temporary integer not null)')
+    db.execute("""CREATE TABLE IF NOT EXISTS staff_tasks(
+        uid text not null references staff_login(uid), ticket text not null,
+        title text not null, due text not null, done integer default 0 not null,
+        primary key(uid,ticket))""")
+    db.execute("create table if not exists staff_records(ticket text primary key,owner text not null,kind text not null,title text not null,amount integer not null,reviewer text,stage text not null,check(owner<>reviewer))")
+    db.execute("create table if not exists staff_history(ticket text,actor text,action text,created text default current_timestamp)")
+    db.execute("create table if not exists staff_docs(ticket text primary key,owner text not null,caption text not null,contents text not null,created text default current_timestamp)")
+    stock_init(db)
+    po_init(db)
+    match_init(db)
+    voucher_init(db)
+    fees_init(db)
+    adm_init(db)
+    lead_init(db)
+    study_init(db)
+    exam_init(db)
+    campus_init(db)
+    hub.init(db)
+    gate_init(db)
+    db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
+    trace_link.init(db,demo=demo)
+
+
 class Staff:
     # Calls serialized by Gateway.process. No staff cookie is an ERP role.
     def __init__(self,path,state,seed):
         self.path,self.state=path,state
+        self.trace_pending={}
         self.hub_notice={}
         self.tokens,self.tries={},{}
         self.campus_tokens,self.campus_tries,self.campus_notices={},{},{}
@@ -1396,27 +1430,7 @@ class Staff:
         if set(rows)!={'byc'+str(i) for i in range(1,52)}:raise ValueError('Incomplete roster')
         with closing(sqlite3.connect(path)) as db,db:
             db.execute('begin immediate')
-            db.execute('create table if not exists staff_login(uid text primary key, proof blob not null check(length(proof)=48), temporary integer not null)')
-            db.execute("""CREATE TABLE IF NOT EXISTS staff_tasks(
-                uid text not null references staff_login(uid), ticket text not null,
-                title text not null, due text not null, done integer default 0 not null,
-                primary key(uid,ticket))""")
-            db.execute("create table if not exists staff_records(ticket text primary key,owner text not null,kind text not null,title text not null,amount integer not null,reviewer text,stage text not null,check(owner<>reviewer))")
-            db.execute("create table if not exists staff_history(ticket text,actor text,action text,created text default current_timestamp)")
-            db.execute("create table if not exists staff_docs(ticket text primary key,owner text not null,caption text not null,contents text not null,created text default current_timestamp)")
-            stock_init(db)
-            po_init(db)
-            match_init(db)
-            voucher_init(db)
-            fees_init(db)
-            adm_init(db)
-            lead_init(db)
-            study_init(db)
-            exam_init(db)
-            campus_init(db)
-            hub.init(db)
-            gate_init(db)
-            db.execute("""create table if not exists sector_events(ticket text primary key, uid text not null, sector integer not null, ref text not null,event text not null,note text not null,stamp text default(datetime('now','+3 hours')))""")
+            staff_schema(db)
             db.executemany('insert into staff_login values(?,?,1) on conflict(uid) do nothing',[(u,bytes.fromhex(v)) for u,v in rows.items()])
             dirty=db.total_changes
         if dirty:state.save()
@@ -1425,6 +1439,8 @@ class Staff:
     def handle(self,h,body):
         route=h.path.partition('?')[0]
         if route==hub.PUBLIC:return hub.public(h,body,(adm_init,study_init,exam_init),ADM_PROGRAMS)
+        if route==operations.PUBLIC:return operations.public(h,body,staff_schema,GATE_TYPES,GATE_EVENTS)
+        trace=route==operations.STAFF
         services=route==hub.PRIVATE
         if h.path=='/campus' or h.path.startswith(('/campus/','/campus?')):return campus_handle(self,h,body)
         issued=None
@@ -1477,7 +1493,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             return True
         if body is not None:
             if len(body)>32768:return reply('حجم النص كبير',413)
-            if h.headers.get_content_type()!='application/x-www-form-urlencoded':return reply('طلب غير صالح',415) if services else False
+            if h.headers.get_content_type()!='application/x-www-form-urlencoded':return reply('طلب غير صالح',415) if services or trace else False
             try:f=parse_qs(body.decode(),max_num_fields=96 if services else 16,errors='strict',keep_blank_values=services)
             except ValueError:return reply('طلب غير صالح',400)
             if any(len(v)!=1 for v in f.values()):return reply('طلب غير صالح',400)
@@ -1500,7 +1516,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             return reply('',303,key)
         file=re.fullmatch(r'/staff[?]file=([a-f0-9]{32})',h.path)
         export=re.fullmatch(r'/staff[?]admit=(ST-[0-9]{3,8})-(20[0-9]{2})',h.path)
-        if h.path!='/staff' and not services and not file and not export:return False
+        if h.path!='/staff' and not services and not trace and not file and not export:return False
         cookies=SimpleCookie()
         try:cookies.load(h.headers.get('Cookie',''))
         except Exception:return reply('',400)
@@ -1509,6 +1525,9 @@ article a,summary{color:#774b0d;font-weight:bold}
         if expiry<=now or self.failed:return reply('',303,'')
         with closing(sqlite3.connect(self.path)) as db:
             proof,temp=db.execute('select proof,temporary from staff_login where uid=?',(u,)).fetchone()
+            if trace:
+                if temp:return reply('غيّر كلمة المرور المؤقتة أولًا. <a href="/staff">متابعة</a>',403)
+                return operations.private(self,h,db,u,csrf,key,f if body is not None else None,operations.STAFF,GATE_TYPES,GATE_EVENTS)
             if services:
                 if temp:return reply('غيّر كلمة المرور المؤقتة أولًا. <a href="/staff">متابعة</a>',403)
                 return hub.private(self,h,db,u,csrf,key,f if body is not None else None,ADM_PROGRAMS,campus_admin_view)
@@ -1557,6 +1576,7 @@ article a,summary{color:#774b0d;font-weight:bold}
                             if action=='campus':
                                 if u not in ('byc33','byc22'):return reply('خارج نطاق التكليف',403)
                                 err,issued=campus_issue(db,u,ticket,f)
+                            elif action=='gate':err=trace_link.registration(self,db,u,ticket,f,gate_save,campus_eligible)
                             elif action=='exams':err=exam_save(db,u,ticket,f)
                             elif action=='study':
                                 if f.get('op')==['exam']:dest='#exams'
@@ -1570,7 +1590,7 @@ article a,summary{color:#774b0d;font-weight:bold}
                                 err=po_save(db,self.roles,u,ticket,f)
                             elif action=='stock' and f.get('op')==['buy']:
                                 err='سجّل الاستلام من طلب شراء موافق عليه.'
-                            else:err={'sector':sector_save,'gate':gate_save,'stock':stock_save}[action](db,u,ticket,f)
+                            else:err={'sector':sector_save,'stock':stock_save}[action](db,u,ticket,f)
                             if err:
                                 db.rollback()
                                 return reply(html.escape(err)+' <a href="/staff'+dest+'">عودة</a>',400)
@@ -1678,6 +1698,9 @@ article a,summary{color:#774b0d;font-weight:bold}
         menu[1:1]=[(k,label) for k,label,_ in sections]
         nav=''.join(f'<a href="#{k}">{v}</a>' for k,v in menu)
         hub_link='<a href="/staff/services">نظام معلومات الطلبة</a>' if u in self.roles and u in hub.SCOPES else '<a href="/student-services">عرض خدمات الطلبة</a>'
+        if u in self.roles:
+            hub_link+='<a href="/staff/trace">سجل يومي</a>'
+            if u in operations.STOCK_USERS:hub_link+='<a href="/staff/trace?view=stock">تتبّع الأصناف</a>'
         nav+=hub_link
         shortcuts=hub_link+shortcuts
         active=''.join(f'.shell:has(#{k}:target) a[href="#{k}"]' + '{background:#f3dba5;color:#372611}' for k,v in menu)
@@ -1761,7 +1784,7 @@ def start():
                         return self.send_error(400)
                     if self.command=='GET':
                         route,sep,query=self.path.partition('?')
-                        if route.rstrip('/') in (hub.PUBLIC,hub.PRIVATE,'/login','/staff','/campus','/campus/tour','/campus/tour/download','/campus/student-sample','/campus/lecturer-sample') and (not sep or query=='utm_source=chatgpt.com'):
+                        if route.rstrip('/') in (operations.PUBLIC,operations.STAFF,operations.CAMPUS,hub.PUBLIC,hub.PRIVATE,'/login','/staff','/campus','/campus/tour','/campus/tour/download','/campus/student-sample','/campus/lecturer-sample') and (not sep or query=='utm_source=chatgpt.com'):
                             self.path=route.rstrip('/')
                         if self.path in CAMPUS_FONTS:
                             font=CAMPUS_FONTS[self.path]
@@ -1790,14 +1813,14 @@ def start():
                         headers['Content-Type']=self.headers.get('Content-Type','')
                         for k in self.headers:
                             if k.lower().startswith(('x-csrf','x-madar-')):headers[k]=self.headers[k]
-                    if staff and (self.path.partition('?')[0] in (hub.PUBLIC,hub.PRIVATE) or self.path in ('/staff','/login','/campus') or self.path.startswith(('/campus/','/campus?','/staff?file=','/staff?admit='))) and staff.handle(self,body):return
+                    if staff and (self.path.partition('?')[0] in (operations.STAFF,operations.PUBLIC,hub.PUBLIC,hub.PRIVATE) or self.path in ('/staff','/login','/campus') or self.path.startswith(('/campus/','/campus?','/staff?file=','/staff?admit='))) and staff.handle(self,body):return
                     c=http.client.HTTPSConnection('127.0.0.1',inner.server_port,context=ctx,timeout=20)
                     try:
                         c.request(self.command,self.path,body,headers)
                         r=c.getresponse()
                         data=r.read()
                         if staff and self.command=="GET" and self.path=="/login" and r.status==200:
-                            link='<a class="md-preview" href="/campus">بوابة الطالب والمحاضر</a><a class="md-preview" href="/student-services">نظام معلومات الطلبة</a>'.encode()
+                            link='<a class="md-preview" href="/campus">بوابة الطالب والمحاضر</a><a class="md-preview" href="/student-services">نظام معلومات الطلبة</a><a class="md-preview" href="/operations">متابعة العمليات</a>'.encode()
                             data=data.replace(b'</form>',b'</form>'+link,1)
                         if self.command=="POST" and r.status<400:
                             try:state.save()
