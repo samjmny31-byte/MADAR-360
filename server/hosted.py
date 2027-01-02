@@ -1806,9 +1806,6 @@ def start():
             seed=os.environ.pop('STAFF_PROOFS','')
             staff=Staff(root/'data/auth.sqlite3',state,seed) if seed else None
             if staff:staff.end_core_session=inner.end_browser_session
-            if staff and not fresh:
-                import maintenance_rotation
-                maintenance_rotation.apply(auth,state)
             ctx=ssl.create_default_context(cafile=str(p/'ca.pem'))
             threading.Thread(target=inner.serve_forever,daemon=True).start()
             class Gateway(BaseHTTPRequestHandler):
