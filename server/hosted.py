@@ -13,6 +13,7 @@ import os,html,json,re
 import student_hub as hub
 import operations
 import trace_link
+import assignment_view
 from pathlib import Path
 TEMPLATES=[r['code']+' · '+r['name'] for r in json.loads(Path(__file__).with_name('SOURCE_DATA_R10.json').read_text(encoding='utf8'))['forms']]
 from datetime import date,datetime,timezone,timedelta
@@ -54,7 +55,7 @@ def workspace(db,roles,u,hidden):
     if u not in roles:return ''
     title,kind,boss=roles[u]
     heading,caption,label,limit=FIELDS[kind]
-    note='الإحالة إلى '+html.escape(roles[boss][0]) if boss in roles else 'حفظ مسودات فقط حتى تحديد مراجع مستقل'
+    note='الإحالة إلى '+html.escape(roles[boss][0]) if boss in roles and boss!=u else 'حفظ مسودات فقط حتى تحديد مراجع مستقل'
     output=[f"""<section><h2>{html.escape(title)}</h2><small>بيئة مراجعة · بيانات اختبار فقط · المراجعة لا تنفذ صرفًا أو اعتمادًا رسميًا</small>
     <h3>{heading}</h3><small>{note}</small>
     <form method=post>{hidden}<input type=hidden name=ticket value="{secrets.token_hex(16)}">
@@ -70,7 +71,7 @@ def workspace(db,roles,u,hidden):
             buttons=''
             if incoming:
                 buttons='<button name=action value=reviewed>تأكيد المراجعة</button> <button name=action value=returned>إعادة للمرسل</button>'
-            elif status=='draft' and boss in roles:
+            elif status=='draft' and boss in roles and boss!=u:
                 buttons='<button name=action value=submit>إرسال للمراجعة</button>'
             group.append(f"""<article><b>{html.escape(subject)}</b><small>{html.escape(roles[owner][0])} · {FIELDS[k][2]} {val:,} · {STAGES[status]}</small>
             <form method=post>{hidden}<input type=hidden name=ticket value="{ticket}">{buttons}</form></article>""")
@@ -350,7 +351,7 @@ def po_view(db,roles,u,hidden):
     for ref,owner,reviewer,sku,item,qty,price,vendor,state,invoice in rows:
         if owner!=u and not (u=='byc11' and state in ('approved','received')) and roles.get(owner,[None]*3)[2]!=u:continue
         controls=''
-        if u==reviewer and state=='pending':
+        if u==reviewer and u!=owner and state=='pending':
             controls='<label>ملاحظة المراجعة (مطلوبة للرفض)<input name=reason maxlength=180></label><button name=op value=approved>موافقة</button> <button name=op value=rejected>رفض</button>'
         if u=='byc11' and state=='approved':
             controls='<label>رقم الفاتورة والبند<input name=invoice required dir=ltr placeholder="INV-101/1" maxlength=48></label><button name=op value=received>تأكيد استلام الكمية كاملة وإضافتها للمخزن</button>'
@@ -1664,6 +1665,7 @@ article a,summary{color:#774b0d;font-weight:bold}
             sections=[]
             highlights=overview(db,u)
             if u in self.roles:
+                sections.append(('assignment','تكليفي',assignment_view.render(db,self.roles,u,FIELDS)))
                 if u in ('byc33','byc22'):sections.append(('campus','حسابات البوابة',campus_admin_view(db,u,hidden)))
                 if u in ('byc22','byc34','byc2'):sections.append(('exams','الاختبارات',exam_view(db,u,hidden)))
                 if u in STUDY_ROLES:sections.append(('study','الملف الأكاديمي',study_view(db,u,hidden)))
