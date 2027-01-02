@@ -86,8 +86,10 @@ class Services(unittest.TestCase):
         self.assertEqual(page.count('class="service"'),8)
         self.assertIn('data:image/svg+xml;base64,',page)
         self.assertIn('/assets/tajawal-400.woff2',page)
-        self.assertIn('name="focus"',self.req('/campus?lesson=1').text)
-        self.assertIn('href="/student-services"',self.req('/campus').text)
+        entry=self.req('/campus?lesson=1',expected=303)
+        self.assertEqual(entry.location,'/login?lesson=1')
+        self.assertIn('name="focus" value="1"',self.req(entry.location).text)
+        self.assertEqual(self.req('/campus',expected=303).location,'/login')
         for view in hub.SAMPLE_MODES:
             html=self.req(hub.PUBLIC+'?view='+view,self.cookies['byc34']).text
             self.assertNotIn('ST-101',html)

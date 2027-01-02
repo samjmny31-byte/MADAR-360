@@ -59,7 +59,7 @@ class TraceRoutes(unittest.TestCase):
 
     def test_route_entitlements(self):
         self.assertEqual(self.req(ops.STAFF,expected=303).location,'/login')
-        self.assertIn('تسجيل الدخول',self.req(ops.CAMPUS).text)
+        self.assertEqual(self.req(ops.CAMPUS,expected=303).location,'/login')
         for n in range(1,52):
             menu=self.staff(n)
             self.assertEqual('href="/staff/trace?view=stock"' in menu,n in (9,11))

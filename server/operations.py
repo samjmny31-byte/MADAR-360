@@ -65,7 +65,7 @@ def _page(h,db,ctx,panel='',status=200):
     if status==200 and not ctx.get('show_token'):
         section+=trace_stock.render(db,ctx) if mode=='stock' else trace_people.render(db,ctx)
     if demo:
-        section+='<div class="journey"><b>بوابات مدار</b><a href="/campus">الطالب والمحاضر</a><a href="/login">مساحة الموظف</a></div>'
+        section+='<div class="journey"><b>مدار 360</b><a href="/login">تسجيل الدخول</a></div>'
     section+='</section>'
     nonce=secrets.token_urlsafe(18)
     page=ui.document(dict(ctx,period=None,trace=True,portal=(base==CAMPUS),extra_style=_style()),section,title,nonce)

@@ -253,7 +253,7 @@ for(const form of document.querySelectorAll('form.filters')){
 
 def document(ctx,body,title,nonce):
     demo,base=ctx['demo'],ctx['base']
-    account=('<a href="/campus">بوابة الطالب والمحاضر</a><a class="btn" href="/login">دخول الموظفين</a>' if demo else
+    account=('<a class="btn" href="/login">تسجيل الدخول</a>' if demo else
              f'<a href="/staff">مساحة الموظف</a><form action="/staff" method="post">{ctx["hidden"]}<button class="btn" name="logout" value="1">خروج</button></form>')
     if ctx.get('portal'):
         account=f'<a href="/campus">بوابتي الأكاديمية</a><form action="/campus" method="post">{ctx["hidden"]}<button class="btn" name="op" value="logout">خروج</button></form>'

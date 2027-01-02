@@ -57,9 +57,9 @@ def run_local(root,state,app):
                 raw=response.read()
                 if expected:assert response.status==expected,(path,response.status,expected)
                 if path.startswith('/campus') and response.status in (200,303):assert response.getheader('Cache-Control')=='no-store'
-                cookie=response.getheader('Set-Cookie','')
+                cookie=(response.headers.get_all('Set-Cookie') or [''])[0]
                 if cookie:assert 'Secure' in cookie and 'HttpOnly' in cookie and 'SameSite=Strict' in cookie
-                return SimpleNamespace(status=response.status,text=raw.decode() if not path.endswith('.woff2') else '',raw=raw,cookie=cookie.split(';')[0],location=response.getheader('Location'))
+                return SimpleNamespace(status=response.status,headers=response.headers,text=raw.decode() if not path.endswith('.woff2') else '',raw=raw,cookie=cookie.split(';')[0],location=response.getheader('Location'))
         try:yield request
         finally:server.shutdown();thread.join()
 
@@ -96,7 +96,7 @@ def main(root):
         db.execute('update staff_login set temporary=0')
         seed_data(db)
     with run_local(root,state,app) as req:
-        assert 'بوابة الطالب والمحاضر' in req().text
+        assert req(expected=303).location=='/login'
         assert req('/assets/tajawal-400.woff2').raw.startswith(b'wOF2')
         assert req('/assets/tajawal-700.woff2').raw.startswith(b'wOF2')
         tour=req('/campus/tour?utm_source=chatgpt.com').text
@@ -104,7 +104,7 @@ def main(root):
         assert req('/campus/tour/download').raw==source_path.with_name('campus-tour.html').read_bytes()
         assert '169,450' in req('/campus/student-sample').text
         assert '169,450' in req('/campus/student-sample?utm_source=chatgpt.com').text
-        assert 'بوابة الطالب والمحاضر' in req('/campus/').text
+        assert req('/campus/',expected=303).location=='/login'
         assert 'ST-956' in req('/campus/lecturer-sample').text
         req('/campus/student-sample',data={},expected=405)
         req(data={},origin='https://different.invalid',expected=403)
@@ -143,7 +143,9 @@ def main(root):
         stpass,lepass=secrets.token_urlsafe(20),secrets.token_urlsafe(20)
         def activation(user,token,new):
             return dict(op='activate',user=user,password=token,new=new,confirm=new)
-        req(data=dict(op='login',user=stu,password=first),expected=401)
+        prefill=req('/login',data=dict(user=stu,password=first))
+        assert 'تعيين كلمة المرور' in prefill.text and first not in prefill.text
+        assert req(cookie=prefill.cookie,expected=303).location=='/login'
         req(data=activation(stu,first,'short'),expected=400)
         student=req(data=activation(stu,first,stpass),expected=303)
         assert student.location=='/campus'
@@ -184,14 +186,14 @@ def main(root):
         assert '50.40%' in sp and '0 / 100' in sp
         print('PASS atomic class register, overlapping submissions, invalid roles, dates, exams and weighted zero')
         new=issue('byc33',stu,rev=2)
-        assert 'بوابة الطالب والمحاضر' in req(cookie=student.cookie).text
+        assert req(cookie=student.cookie,expected=303).location=='/login'
         req(data=dict(op='login',user=stu,password=stpass),expected=401)
         with closing(sqlite3.connect(state.path)) as db,db:db.execute("update campus_login set expires=0 where code='ST-101'")
         req(data=activation(stu,new,stpass),expected=401)
         issue('byc33',stu,rev=3,op='revoke',expected=303)
         req(data=activation(stu,new,stpass),expected=401)
         req(cookie=teacher.cookie,data=dict(op='logout',csrf=csrf(tp)),expected=303)
-        assert 'بوابة الطالب والمحاضر' in req(cookie=teacher.cookie).text
+        assert req(cookie=teacher.cookie,expected=303).location=='/login'
         for _ in range(6):req(data=dict(op='login',user=lect,password=secrets.token_urlsafe(24)),expected=401)
         req(data=dict(op='login',user=lect,password=lepass),expected=429)
         print('PASS reissue, expiry, revocation, login throttling and logout')
@@ -200,11 +202,11 @@ def main(root):
     with closing(sqlite3.connect(state.copy)) as src,closing(sqlite3.connect(state.path)) as dst:src.backup(dst)
     restored=startup()
     with run_local(root,state,restored) as req:
-        assert 'بوابة الطالب والمحاضر' in req(cookie=teacher.cookie).text
+        assert req(cookie=teacher.cookie,expected=303).location=='/login'
         again=req(data=dict(op='login',user=lect,password=lepass),expected=303)
         page=req('/campus?lesson=1',again.cookie).text
         assert 'رُصد 2 من 2' in page
-        assert 'بوابة الطالب والمحاضر' in req(cookie=sessions['byc22'][0]).text
+        assert req(cookie=sessions['byc22'][0],expected=303).location=='/login'
         state.fail=True
         req(cookie=again.cookie,data=dict(batch(7,**one),csrf=csrf(page)),expected=503)
         req(cookie=again.cookie,expected=503)

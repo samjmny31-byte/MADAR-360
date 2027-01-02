@@ -14,11 +14,12 @@ import student_hub as hub
 import operations
 import trace_link
 import assignment_view
+import signin
 from pathlib import Path
 TEMPLATES=[r['code']+' · '+r['name'] for r in json.loads(Path(__file__).with_name('SOURCE_DATA_R10.json').read_text(encoding='utf8'))['forms']]
 from datetime import date,datetime,timezone,timedelta
 import hashlib,hmac,secrets,time,sqlite3
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 from http.cookies import SimpleCookie
 from contextlib import closing
 
@@ -998,24 +999,7 @@ button:hover{background:#52330f}input{width:100%;background:var(--paper)}label{d
 bdi{font-variant-numeric:tabular-nums;unicode-bidi:isolate;direction:ltr}
 @media(max-width:580px){body{font-size:16px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tile{padding:10px}.tile b{font-size:21px}.brand b{font-size:21px}.brand small{font-size:13px}nav{gap:10px 16px}main{padding:12px 0}.item{gap:8px}select{padding:8px}}
 @media print{body{font:12pt/1.5 Tajawal,Tahoma,sans-serif;background:white}header,.brand b,.brand small{background:white;color:#302315}nav,button,form,.brand a,summary{display:none}section,.tile{margin:6px 0;padding:10px}.item,.tiles,h2{break-inside:avoid}h2{break-after:avoid}main,.brand{width:100%}}
-</style></head><body><header><div class="brand"><div><b>مدار 360</b><small>كلية بلقيس اليمن للعلوم الصحية والتكنولوجيا</small></div><a href="/login">دخول الموظفين</a></div></header><main>'''+inner+'</main></body></html>'
-
-def campus_login_page(msg=''):
-    return '''<section class="login"><h1>بوابة الطالب والمحاضر</h1>
-    <div class="note">بيئة مراجعة · استخدم بيانات اختبار فقط</div>'''+('<p role="alert" class="error">'+html.escape(msg)+'</p>' if msg else '')+'''
-    <form method="post" action="/campus"><label>اسم المستخدم مع السنة<input dir="ltr" name="user" placeholder="ST-000-2026" maxlength="16" autocomplete="username" required></label>
-    <label>كلمة المرور<input dir="ltr" type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
-    <button name="op" value="login">تسجيل الدخول</button></form>
-    <details id="activate"><summary>أول دخول أو إعادة تفعيل الحساب</summary>
-    <p class="hint">يستلم الطالب رمز التفعيل من القبول والتسجيل، والمحاضر من الشؤون الأكاديمية. تنتهي صلاحيته بعد 30 دقيقة.</p>
-    <form method="post" action="/campus"><label>اسم المستخدم مع السنة<input dir="ltr" name="user" maxlength="16" autocomplete="username" required></label>
-    <label>رمز التفعيل<input dir="ltr" name="password" type="password" autocomplete="one-time-code" maxlength="128" required></label>
-    <label>كلمة مرور جديدة من 14 إلى 128 حرفًا<input dir="ltr" type="password" name="new" minlength="14" maxlength="128" autocomplete="new-password" required></label>
-    <label>تأكيد كلمة المرور<input dir="ltr" type="password" name="confirm" maxlength="128" autocomplete="new-password" required></label>
-    <button name="op" value="activate">تفعيل ودخول</button></form></details>
-    <h2>استعراض دون حساب</h2><small>أمثلة ثابتة ومنفصلة عن سجلات الكلية</small>
-    <nav><a href="/student-services">نظام معلومات الطلبة</a><a href="/operations">متابعة العمليات</a><a href="/campus/tour">جولة في 9 أدوار</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>
-    <a href="/campus/tour/download" download>تنزيل الجولة لعرضها دون إنترنت</a></section>'''
+</style></head><body><header><div class="brand"><div><b>مدار 360</b><small>كلية بلقيس اليمن للعلوم الصحية والتكنولوجيا</small></div></div></header><main>'''+inner+'</main></body></html>'
 
 def campus_tiles(items):
     return '<div class="tiles">'+''.join(f'<div class="tile"><small>{k}</small><b>{v}</b></div>' for k,v in items)+'</div>'
@@ -1102,7 +1086,7 @@ def campus_view(db,code,yr,hidden,selected_lesson=None):
     if hidden:
         out.append(f'<form method="post" action="/campus">{hidden}<button name="op" value="logout">تسجيل الخروج</button></form></div><p class="note">بيئة مراجعة · بيانات اختبار فقط</p>')
     else:
-        out.append('</div><p class="note">عرض توضيحي للقراءة فقط · جميع السجلات افتراضية</p><nav><a href="/campus">تسجيل الدخول</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>')
+        out.append('</div><p class="note">عرض توضيحي للقراءة فقط · جميع السجلات افتراضية</p><nav><a href="/login">تسجيل الدخول</a><a href="/campus/student-sample">عرض الطالب</a><a href="/campus/lecturer-sample">عرض المحاضر</a></nav>')
     out.append('<nav>'+('<a href="/campus/trace">سجل يومي</a>' if hidden else '<a href="/operations">متابعة العمليات</a>')+'<a href="#timetable">الجدول والحضور</a><a href="#courses">المقررات'+(' والنتائج</a><a href="#statement">كشف الحساب' if student else '')+'</a></nav>')
     marks=dict(db.execute("""select m.lesson,m.status from study_mark m join study_class x on x.id=m.lesson
         join study_course c on c.id=x.course where m.student=? and c.yr=?""",(code,yr))) if student else {}
@@ -1257,8 +1241,6 @@ def campus_sample(lecturer):
 
 def campus_handle(app,h,body):
     def reply(inner='',status=200,token=None):
-        if inner and selected_lesson and 'value="login"' in inner:
-            inner=inner.replace('action="/campus">',f'action="/campus"><input type="hidden" name="focus" value="{selected_lesson}">')
         data=campus_page(inner).encode('utf-8') if inner else b''
         h.send_response(status)
         h.send_header('Cache-Control','no-store')
@@ -1271,7 +1253,8 @@ def campus_handle(app,h,body):
         if token is not None:
             h.send_header('Set-Cookie','__Host-campus='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
         if status==303:
-            location='/campus'
+            if token:signin.switch(app,h,signin.CAMPUS)
+            location='/login' if token=='' else '/campus'
             if token!='' and selected_lesson is not None:location+=f'?lesson={selected_lesson}#l{selected_lesson}'
             h.send_header('Location',location)
         h.end_headers()
@@ -1301,7 +1284,9 @@ def campus_handle(app,h,body):
         return reply(campus_sample(h.path=='/campus/lecturer-sample'))
     focus=re.fullmatch(r'/campus[?]lesson=([1-9][0-9]{0,9})',h.path)
     trace=h.path.partition('?')[0]==operations.CAMPUS
-    if h.path!='/campus' and not trace and not (focus and body is None):return reply('المسار غير متاح',404)
+    unified=h.path=='/login'
+    completing=h.path==signin.SETUP
+    if not (unified or completing) and h.path!='/campus' and not trace and not (focus and body is None):return reply('المسار غير متاح',404)
     selected_lesson=int(focus[1]) if focus else None
     def save():
         try:app.state.save()
@@ -1317,7 +1302,7 @@ def campus_handle(app,h,body):
         except ValueError:return reply('طلب غير صالح',400)
         if any(len(v)!=1 for v in f.values()):return reply('طلب متكرر الحقول',400)
     def field(k):return f.get(k,[''])[0]
-    op=field('op')
+    op='login' if unified else 'activate' if completing else field('op')
     now=time.monotonic()
     tokens=app.campus_tokens
     def forget(k):
@@ -1330,39 +1315,64 @@ def campus_handle(app,h,body):
     key=cookies['__Host-campus'].value if '__Host-campus' in cookies else ''
     with closing(sqlite3.connect(app.path)) as db:
         if not trace and op in ('login','activate'):
-            if re.fullmatch(r'[1-9][0-9]{0,9}',field('focus')):selected_lesson=int(field('focus'))
-            login=field('user').strip().upper()
+            def reject(message=signin.INVALID,status=401):
+                return signin.send(h,message,status,focus=selected_lesson)
+            pending=None
+            if completing:
+                signin.prune(app)
+                setup_key=signin.cookies(h).get(signin.PENDING)
+                pending=app.setup_tokens.get(setup_key)
+                if not pending:
+                    return signin.send(h,signin.EXPIRED,401,drop=signin.PENDING)
+                login,_,setup_csrf,setup_rev,selected_lesson=pending
+                if not re.fullmatch('[0-9a-f]{48}',field('csrf')) or not hmac.compare_digest(field('csrf'),setup_csrf):
+                    return reject('تعذّر التحقق من الطلب. سجّل الدخول مجددًا.',403)
+            else:
+                if re.fullmatch(r'[1-9][0-9]{0,9}',field('focus')):selected_lesson=int(field('focus'))
+                login=field('user').strip().upper()
             match=CAMPUS_ID.fullmatch(login)
-            invalid='تعذر الدخول. تحقق من اسم المستخدم والسنة وبيانات الدخول أو اطلب رمزًا جديدًا.'
-            if not match or not 1<=len(field('password'))<=128:return reply(campus_login_page(invalid),401)
+            if not match or (not completing and not 1<=len(field('password'))<=128):return reject()
             code,y=match.groups()
             yr=int(y)
             row=db.execute('select proof,phase,expires,rev from campus_login where code=? and yr=?',(code,yr)).fetchone()
-            if not row or not row[0] or not campus_eligible(db,code,yr):return reply(campus_login_page(invalid),401)
+            if not row or not row[0] or not campus_eligible(db,code,yr):return reject()
             proof,phase,expires,rev=row
             tries=app.campus_tries[login]=[t for t in app.campus_tries.get(login,[]) if now-t<300]
-            if len(tries)>=6:return reply(campus_login_page('أعد المحاولة بعد خمس دقائق.'),429)
-            tries.append(now)
-            if not hmac.compare_digest(proof,verifier(field('password'),proof[:16])):return reply(campus_login_page(invalid),401)
+            if completing:
+                if phase!='invite' or setup_rev!=rev or expires<=time.time():
+                    app.setup_tokens.pop(setup_key,None)
+                    return signin.send(h,signin.EXPIRED,401,focus=selected_lesson,drop=signin.PENDING)
+            else:
+                if len(tries)>=6:return reject(signin.LIMIT,429)
+                tries.append(now)
+                if not hmac.compare_digest(proof,verifier(field('password'),proof[:16])):return reject()
+                if phase=='invite' and op=='login' and expires>time.time():
+                    tries.clear()
+                    return signin.begin(app,h,login,rev,selected_lesson)
             if op=='activate':
-                if phase!='invite' or expires<=time.time():return reply(campus_login_page(invalid),401)
+                if phase!='invite' or expires<=time.time():return reject()
                 pw=field('new')
-                if not 14<=len(pw)<=128 or pw!=field('confirm') or pw==field('password'):
-                    return reply(campus_login_page('أدخل كلمتين متطابقتين من 14 إلى 128 حرفًا تختلفان عن رمز التفعيل.'),400)
+                if not 14<=len(pw)<=128 or pw!=field('confirm') or hmac.compare_digest(proof,verifier(pw,proof[:16])):
+                    if completing:return signin.send(h,signin.NEW_PASSWORD,400,setup=(setup_key,setup_csrf))
+                    return reject(signin.NEW_PASSWORD,400)
                 with db:
                     db.execute('begin immediate')
                     updated=db.execute("update campus_login set proof=?,phase='active',expires=0,rev=rev+1 where code=? and yr=? and rev=? and phase='invite' and expires>?",(verifier(pw,secrets.token_bytes(16)),code,yr,rev,int(time.time())))
-                    if not updated.rowcount:return reply(campus_login_page(invalid),401)
+                    if not updated.rowcount:return reject()
                     db.execute("insert into campus_events(ticket,code,yr,actor,op) values(?,?,?,?,'activate')",(secrets.token_hex(16),code,yr,login))
                 if not save():return reply('تعذر تأكيد الحفظ.',503)
                 rev+=1
-            elif phase!='active':return reply(campus_login_page('افتح «أول دخول» لتعيين كلمة مرور جديدة.'),401)
+            elif phase!='active':return reject()
+            signin.prune(app,login)
             tries.clear()
             for old in [k for k,v in tokens.items() if v[0]==login or k==key]:forget(old)
             fresh=secrets.token_urlsafe(32)
             tokens[fresh]=(login,now+900,secrets.token_hex(24),rev)
             return reply('',303,fresh)
-        if key not in tokens:return reply(campus_login_page('انتهت الجلسة. سجّل الدخول مجددًا.' if key or body is not None else ''),401 if body is not None else 200,'' if key else None)
+        if key not in tokens:
+            target='/login'+(f'?lesson={selected_lesson}' if selected_lesson else '')
+            return signin.send(h,'انتهت الجلسة. سجّل الدخول مجددًا.' if body is not None else '',
+                               401,location=target if body is None else None,drop=signin.CAMPUS if key else None)
         login,_,csrf,rev=tokens[key]
         code,y=login.rsplit('-',1)
         yr=int(y)
@@ -1421,6 +1431,8 @@ class Staff:
     def __init__(self,path,state,seed):
         self.path,self.state=path,state
         self.trace_pending={}
+        self.setup_tokens={}
+        self.end_core_session=None
         self.hub_notice={}
         self.tokens,self.tries={},{}
         self.campus_tokens,self.campus_tries,self.campus_notices={},{},{}
@@ -1439,6 +1451,14 @@ class Staff:
 
     def handle(self,h,body):
         route=h.path.partition('?')[0]
+        if route=='/login' and body is None:
+            if self.failed:return signin.send(h,'تعذر حفظ البيانات.',503)
+            lesson=re.fullmatch(r'/login[?]lesson=([1-9][0-9]{0,9})',h.path)
+            if lesson:return signin.send(h,focus=int(lesson[1]))
+            if h.path!='/login':return signin.send(h,location='/login')
+            if signin.CORE in signin.cookies(h):return False
+            return signin.send(h)
+        if route==signin.SETUP and body is None:return signin.send(h,location='/login')
         if route==hub.PUBLIC:return hub.public(h,body,(adm_init,study_init,exam_init),ADM_PROGRAMS)
         if route==operations.PUBLIC:return operations.public(h,body,staff_schema,GATE_TYPES,GATE_EVENTS)
         trace=route==operations.STAFF
@@ -1456,6 +1476,7 @@ class Staff:
             h.send_header('Referrer-Policy','same-origin')
             if token is not None:
                 h.send_header('Set-Cookie','__Host-staff='+token+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+('900' if token else '0'))
+                if token and h.path=='/login':signin.switch(self,h,signin.STAFF)
                 h.send_header('Location','/staff'+dest if token else '/login')
             h.end_headers()
             h.wfile.write(('''<!doctype html><html lang=ar dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>مدار 360 | حساب الموظف</title><style>@font-face{font-family:Tajawal;font-weight:400;font-style:normal;font-display:swap;src:url("/assets/tajawal-400.woff2") format("woff2")}@font-face{font-family:Tajawal;font-weight:700;font-style:normal;font-display:swap;src:url("/assets/tajawal-700.woff2") format("woff2")}body{background:#faf6eb;color:#513717;font:18px/1.7 Tajawal,Tahoma,sans-serif;margin:6vh auto;padding:18px;max-width:720px;overflow-wrap:anywhere}main{background:white;padding:24px;border-radius:18px;border-top:5px solid #b38840}section{background:#fffaf0;border:1px solid #dec699;border-radius:16px;padding:16px;margin-block:20px}input{min-width:0}summary{cursor:pointer}article{border-block-start:1px solid #ddcaa5;padding:12px 0}article button{width:auto;padding:6px 16px}button{cursor:pointer}small{display:block}button,input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #987339;border-radius:10px;font:inherit;margin:6px 0}button{background:#755021;color:white;cursor:pointer}a{color:#70440e}*{box-sizing:border-box}
@@ -1492,7 +1513,23 @@ article a,summary{color:#774b0d;font-weight:bold}
 @media print{aside,header,button,.links,form{display:none!important}.shell{display:block}.view{border:none}}
 </style><main><h2>مدار 360 · حساب الموظف</h2>'''+msg+'</main></html>').encode())
             return True
-        if body is not None:
+        if body is not None and route in ('/login',signin.SETUP):
+            if self.failed:return signin.send(h,'تعذر حفظ البيانات.',503)
+            if h.path!=route or len(body)>8192 or h.headers.get_content_type()!='application/x-www-form-urlencoded':
+                return signin.send(h,'طلب غير صالح.',400)
+            try:f=parse_qs(body.decode(),strict_parsing=True,max_num_fields=3,errors='strict',keep_blank_values=True)
+            except ValueError:return signin.send(h,'طلب غير صالح.',400)
+            if any(len(v)!=1 for v in f.values()):return signin.send(h,'طلب غير صالح.',400)
+            if route==signin.SETUP:
+                if set(f)!={'csrf','new','confirm'}:return signin.send(h,'طلب غير صالح.',400)
+                return campus_handle(self,h,body)
+            if set(f)-{'user','password','focus'} or ('focus' in f and not re.fullmatch('[1-9][0-9]{0,9}',f['focus'][0])):
+                return signin.send(h,'طلب غير صالح.',400)
+            login=f.get('user',[''])[0].strip()
+            if not 1<=len(login)<=64 or not 1<=len(f.get('password',[''])[0])<=256:
+                return signin.send(h,signin.INVALID,401)
+            if CAMPUS_ID.fullmatch(login.upper()):return campus_handle(self,h,body)
+        elif body is not None:
             if len(body)>32768:return reply('حجم النص كبير',413)
             if h.headers.get_content_type()!='application/x-www-form-urlencoded':return reply('طلب غير صالح',415) if services or trace else False
             try:f=parse_qs(body.decode(),max_num_fields=96 if services else 16,errors='strict',keep_blank_values=services)
@@ -1504,12 +1541,12 @@ article a,summary{color:#774b0d;font-weight:bold}
             if not re.fullmatch(r'byc(?:[1-9]|[1-4][0-9]|5[01])',u):return False
             if self.failed:return reply('تعذر حفظ البيانات',503)
             tries=self.tries[u]=[t for t in self.tries.get(u,[]) if now-t<300]
-            if len(tries)>=6:return reply('أعد المحاولة بعد خمس دقائق',429)
+            if len(tries)>=6:return signin.send(h,signin.LIMIT,429)
             tries.append(now)
             with closing(sqlite3.connect(self.path)) as db:
                 row=db.execute('select proof from staff_login where uid=?',(u,)).fetchone()
             if not row or not hmac.compare_digest(row[0],verifier(f.get('password',[''])[0],row[0][:16])):
-                return reply('تعذر الدخول. <a href="/login">حاول مجددًا</a>',401)
+                return signin.send(h,signin.INVALID,401)
             tries.clear()
             self.tokens={k:v for k,v in self.tokens.items() if v[0]!=u and v[1]>now}
             key=secrets.token_urlsafe(32)
@@ -1629,11 +1666,12 @@ article a,summary{color:#774b0d;font-weight:bold}
                             self.campus_tokens.pop(k,None)
                             self.campus_notices.pop(k,None)
                         self.campus_tries.pop(login,None)
+                        signin.prune(self,login)
                         if secret:
                             return reply(f'''<h2>تفعيل البوابة الأكاديمية</h2><p>اسم المستخدم</p><bdi>{login}</bdi>
                             <p>الرمز صالح لمدة 30 دقيقة ويظهر الآن فقط. سلّمه لصاحب الحساب على انفراد. يجب أن يفتح البوابة على جهازه أو في نافذة خاصة مستقلة. لا تسلّمه جلسة الموظف.</p>
                             <p><code dir="ltr" style="overflow-wrap:anywhere">{secret}</code></p>
-                            <p><a href="/campus" target="_blank" rel="noopener">أول دخول وتعيين كلمة المرور</a></p>
+                            <p>يفتح صاحب الحساب <a href="/login" target="_blank" rel="noopener">بوابة الدخول الموحدة</a> ويضع الرمز في خانة كلمة المرور، ثم يعيّن كلمة مرور جديدة.</p>
                             <a href="/staff#campus">العودة للحسابات</a>''')
                     return reply('',303,key)
                 if not temp and not hmac.compare_digest(proof,verifier(f.get('current',[''])[0],proof[:16])):
@@ -1767,6 +1805,7 @@ def start():
             if fresh or migrated:state.save()
             seed=os.environ.pop('STAFF_PROOFS','')
             staff=Staff(root/'data/auth.sqlite3',state,seed) if seed else None
+            if staff:staff.end_core_session=inner.end_browser_session
             ctx=ssl.create_default_context(cafile=str(p/'ca.pem'))
             threading.Thread(target=inner.serve_forever,daemon=True).start()
             class Gateway(BaseHTTPRequestHandler):
@@ -1815,15 +1854,16 @@ def start():
                         headers['Content-Type']=self.headers.get('Content-Type','')
                         for k in self.headers:
                             if k.lower().startswith(('x-csrf','x-madar-')):headers[k]=self.headers[k]
-                    if staff and (self.path.partition('?')[0] in (operations.STAFF,operations.PUBLIC,hub.PUBLIC,hub.PRIVATE) or self.path in ('/staff','/login','/campus') or self.path.startswith(('/campus/','/campus?','/staff?file=','/staff?admit='))) and staff.handle(self,body):return
+                    if staff and (self.path.partition('?')[0] in ('/login',signin.SETUP,operations.STAFF,operations.PUBLIC,hub.PUBLIC,hub.PRIVATE) or self.path in ('/staff','/login','/campus') or self.path.startswith(('/campus/','/campus?','/staff?file=','/staff?admit='))) and staff.handle(self,body):return
+                    if staff and self.path=='/login' and body is not None:
+                        # The core authenticates its own accounts. Never send a lesson or role selector.
+                        login_args=parse_qs(body.decode(),strict_parsing=True,errors='strict')
+                        body=urlencode({'user':login_args['user'][0].strip(),'password':login_args['password'][0]}).encode()
                     c=http.client.HTTPSConnection('127.0.0.1',inner.server_port,context=ctx,timeout=20)
                     try:
                         c.request(self.command,self.path,body,headers)
                         r=c.getresponse()
                         data=r.read()
-                        if staff and self.command=="GET" and self.path=="/login" and r.status==200:
-                            link='<a class="md-preview" href="/campus">بوابة الطالب والمحاضر</a><a class="md-preview" href="/student-services">نظام معلومات الطلبة</a><a class="md-preview" href="/operations">متابعة العمليات</a>'.encode()
-                            data=data.replace(b'</form>',b'</form>'+link,1)
                         if self.command=="POST" and r.status<400:
                             try:state.save()
                             except Exception:
@@ -1833,6 +1873,8 @@ def start():
                         for k,v in r.getheaders():
                             if k.lower() not in ('server','date','connection','transfer-encoding'):
                                 self.send_header(k,str(len(data)) if k.lower()=='content-length' else v)
+                        if staff and self.command=='POST' and self.path=='/login' and r.status==303 and r.getheader('Set-Cookie','').startswith(signin.CORE+'='):
+                            signin.switch(staff,self,signin.CORE)
                         self.send_header('Strict-Transport-Security','max-age=86400')
                         self.end_headers()
                         self.wfile.write(data)

@@ -9,14 +9,13 @@ install()
 _legacy_page, _legacy_login = page, login_page
 def _r54_brand(data):return data.replace(b"R45-NEXT",b"R56X + Workflow").replace(b"</style>",b"body{grid-template-columns:minmax(0,1fr)}.panel{min-width:0;max-width:100%;justify-self:center}.scroll{max-width:100%;overflow:auto}</style>",1)
 def page(*args,**kwargs):return _r54_brand(_legacy_page(*args,**kwargs))
-def login_page(*args,**kwargs):
-    body=_r54_brand(_legacy_login(*args,**kwargs)).decode()
-    body=body.replace('بوابة المراجعة المحلية المحمية','بوابة التجربة المحمية').replace('دخول آمن محليًا','تسجيل الدخول').replace('اسم الحساب المحلي','اسم الحساب')
-    body=body.replace('class="panel ', 'class="md-login panel ').replace('مدار 360 — R56X + Workflow','مدار 360')
+def login_page(error=''):
     if os.environ.get('RENDER_EXTERNAL_HOSTNAME'):
-        return body.replace('</form>', '</form><a class="md-preview" href="/preview">استعراض ٩ وحدات دون تسجيل</a>'
-                            '<a class="md-preview" href="/preview/download">تنزيل المعاينة للعمل دون إنترنت</a>').encode()
-    return body.replace('</form>','</form><a class="md-preview" href="https://samjmny31-byte.github.io/MADAR-360/">استعراض ٩ وحدات دون تسجيل</a>').encode()
+        import signin
+        return signin.render(error)
+    body=_r54_brand(_legacy_login(error)).decode()
+    body=body.replace('دخول آمن محليًا','تسجيل الدخول').replace('اسم الحساب المحلي','اسم الحساب')
+    return body.replace('class="panel ', 'class="md-login panel ').replace('مدار 360 — R56X + Workflow','مدار 360').encode()
 from scoped_finance_r51c import ROLES
 from scoped_portal_r53b import DEPTS
 from connected_portals_r53c import PATTERNS
@@ -99,7 +98,7 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
             from byc_palette import palette, theme_html
             if kind.startswith('text/css') and isinstance(body,bytes):
                 body=palette(body.decode()).encode()
-            if kind.startswith('text/html') and isinstance(body,bytes):
+            if kind.startswith('text/html') and isinstance(body,bytes) and not (self.path=='/login' and os.environ.get('RENDER_EXTERNAL_HOSTNAME')):
                 body=theme_html(body.decode()).encode()
                 style=b'<style id="madar-glass">'+(ROOT/'madar-glass.css').read_bytes()+b'</style>'
                 if b'</head>' in body:
@@ -107,7 +106,7 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
                 else:
                     body=body.replace(b'</style>',b'</style>'+style,1) if b'</style>' in body else body.replace(b'</title>',b'</title>'+style,1)
             self.send_response(status)
-            for k,v in [('Content-Type',kind),('Content-Length',str(len(body))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),('Referrer-Policy','same-origin'),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")]+list(extra):self.send_header(k,v)
+            for k,v in [('Content-Type',kind),('Content-Length',str(len(body))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),('Referrer-Policy','same-origin'),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")]+list(extra):self.send_header(k,v)
             self.end_headers();self.wfile.write(body)
         def redirect(self,url,cookie=None):self.send(303,b'',extra=[('Location',url)]+([('Set-Cookie',cookie)] if cookie else []))
         def validhost(self):return (not lan_policy or (lan_policy.allows(self.client_address[0]) and not any(self.headers.get_all(h) for h in ('Forwarded','X-Forwarded-For','X-Forwarded-Host','X-Forwarded-Proto')))) and len(self.headers.get_all('Host',[]))==1 and self.headers.get('Host')==f'{address}:{self.server.server_port}'
@@ -822,7 +821,11 @@ def make_secure_server(tasks,auth,port=0,clock=time.monotonic,ssl_context=None,m
                 try:sock=ssl_context.wrap_socket(sock,server_side=True,do_handshake_on_connect=False)
                 except BaseException:sock.close();raise
             return sock,addr
+    def end_browser_session(sid):
+        with lock:
+            sessions.pop(sid,None)
     srv=LocalServer((address,port),Handler)
+    srv.end_browser_session=end_browser_session
     return srv
 
 def main():

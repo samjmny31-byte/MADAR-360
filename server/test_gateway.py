@@ -1,4 +1,4 @@
-import os,threading,http.client,secrets,unittest,urllib.parse
+import json,os,threading,http.client,secrets,unittest,urllib.parse
 from unittest.mock import patch
 import hosted,vault_state
 
@@ -11,6 +11,9 @@ class TestGateway(unittest.TestCase):
             state.update(version=state['version']+1,data=fields['sealed'])
         return state
     host='madar-test.onrender.com'
+    user_secret=secrets.token_urlsafe(24)
+    seeds={f'byc{i}':secrets.token_hex(48) for i in range(1,52)}
+    seeds['byc1']=hosted.verifier(user_secret,secrets.token_bytes(16)).hex()
     env=dict(STATE_HOST='a'*20+'.supabase.co',STATE_BOOTSTRAP='yes',STATE_TOKEN='t',STATE_PUBLIC='p',STATE_KEY=secrets.token_hex(32),PORT='0',RENDER_EXTERNAL_HOSTNAME=host)
     for n in hosted.ROLES+['admin']:env['TRIAL_'+n.upper()]=secrets.token_urlsafe(24)
     def check(srv):
@@ -20,7 +23,12 @@ class TestGateway(unittest.TestCase):
             c.request('POST' if data else 'GET',path,data,{'Host':host,'Origin':'https://'+host,'X-Forwarded-Proto':'https','Content-Type':'application/x-www-form-urlencoded','Cookie':cookie})
             r=c.getresponse();body=r.read();return r,body
         try:
-            self.assertIn(b'href="/preview"',call('/login')[1])
+            entry=call('/login')[1]
+            self.assertEqual(entry.count(b'<form '),1)
+            self.assertEqual(entry.count(b'<button '),1)
+            self.assertNotIn(b'<a ',entry)
+            self.assertNotIn(b'/preview',entry)
+            self.assertIn(b'action="/login"',entry)
             # Even a slow private write must not stall the public preview.
             gate=next(x.cell_contents for x in srv.RequestHandlerClass.process.__closure__
                       if isinstance(x.cell_contents,type(threading.Lock())))
@@ -57,6 +65,21 @@ class TestGateway(unittest.TestCase):
             r,b=call('/dashboard',cookie=cookie)
             self.assertEqual(r.status,200);self.assertIn(b'/accounts56f',b)
             self.assertEqual(call('/api/accounts56f',cookie=cookie)[0].status,200)
+            if env.get('STAFF_PROOFS'):
+                r,body=call('/login',urllib.parse.urlencode(dict(user='byc1',password=user_secret)),cookie)
+                self.assertEqual((r.status,r.getheader('Location')),(303,'/staff'))
+                staff=r.headers.get_all('Set-Cookie')[0].split(';')[0]
+                self.assertIn('madar_scoped_r55b=;',r.headers.get_all('Set-Cookie')[1])
+                self.assertEqual(call('/staff',cookie=staff)[0].status,200)
+                self.assertEqual(call('/api/accounts56f',cookie=cookie)[0].status,401)
+                r,body=call('/login',urllib.parse.urlencode(dict(user='madar-admin',password=env['TRIAL_ADMIN'],focus=1)),staff)
+                self.assertEqual((r.status,r.getheader('Location')),(303,'/dashboard'))
+                self.assertIn('__Host-staff=;',r.headers.get_all('Set-Cookie')[1])
+                self.assertEqual(call('/staff',cookie=staff)[0].getheader('Location'),'/login')
+                r,body=call('/login',urllib.parse.urlencode(dict(user='invalid-test',password=secrets.token_urlsafe(21))))
+                self.assertEqual(r.status,401)
+                self.assertNotIn(b'<a ',body)
+                self.assertIn(b'action="/login"',body)
         finally:srv.shutdown();t.join()
     from http.server import ThreadingHTTPServer
     class Outer(ThreadingHTTPServer):pass
@@ -65,4 +88,7 @@ class TestGateway(unittest.TestCase):
         for _ in range(2):
             with patch.dict(os.environ,env):hosted.start()
             env['STATE_BOOTSTRAP']='no'
-    self.assertEqual(state['version'],3)
+        self.assertEqual(state['version'],3)
+        env.update(STAFF_PROOFS=json.dumps(seeds),MADAR_SCOPES='{}')
+        with patch.dict(os.environ,env):hosted.start()
+        self.assertEqual(state['version'],6)
