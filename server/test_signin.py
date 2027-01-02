@@ -160,3 +160,23 @@ class UnifiedLogin(unittest.TestCase):
         self.assertEqual(self.req('/staff',login.cookie,expected=303).location,'/login')
         self.login('byc34',expected=401)
         self.login('byc34',password=new)
+
+    def test_scoped_glass(self):
+        import student_hub
+        with closing(sqlite3.connect(self.state.path)) as db, db:
+            db.execute("insert into staff_tasks values('byc3','abc','<test-task>','2025-01-02',0)")
+            db.execute("insert into staff_tasks values('byc4','def','other-unit','2025-01-03',0)")
+        for uid,cookie in self.cookies.items():
+            page = self.req('/staff',cookie).text
+            self.assertIn('MADAR NEXT / GLASS WORKSPACE', page)
+            self.assertIn('id=calendar>',page)
+            self.assertIn('href="#account"',page)
+            self.assertNotIn('href="/dashboard"',page)
+            self.assertNotIn('href="/preview"',page)
+            self.assertEqual('href="/staff/services"' in page,uid in student_hub.SCOPES)
+            self.assertEqual('href="#stock"' in page,uid in ('byc9','byc11'))
+            self.assertNotIn('<test-task>', page)
+            self.assertEqual('&lt;test-task&gt;' in page,uid=='byc3')
+            self.assertEqual('other-unit' in page,uid=='byc4')
+            for path in re.findall('href="#([a-z-]+)"',page):
+                self.assertRegex(page, 'id="?'+re.escape(path)+'"?(?: |>)')

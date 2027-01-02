@@ -1,0 +1,68 @@
+.r53-home{--ink:#382f25;--accent:#805124;--glass:#fffdf8cf;--nav:#fffcf6df;--muted:#64543e}
+.r53-home .shell{margin:auto}.r53-home .surface{padding:0;min-width:0}
+.r53-home .view{background:var(--glass);box-shadow:var(--shadow);backdrop-filter:blur(20px);scroll-margin-top:20px}
+.r53-home #home{padding:0;border:none;box-shadow:none;background:transparent;backdrop-filter:none}
+.r53-home .dock{position:sticky;overflow:auto;scrollbar-width:thin}
+.r53-brand,.r53-links a{display:flex;align-items:center;gap:10px}
+.r53-brand small{display:block;color:#674624!important}
+.r53-nav nav{margin:14px 0;grid-template-columns:1fr;gap:3px}
+.r53-nav .r53-links a{font-weight:700;padding:9px;font-size:15px}
+.r53-links svg{width:20px;height:20px;flex:none}
+.r53-nav .r53-links a[aria-current=page],.r53-nav .r53-links a:hover{color:white;background:#805124}
+.r53-home .surface>header{margin:0 0 12px;padding:8px 12px;border:0;background:#fff9;border-radius:14px}
+.r53-home .workspace .glass-panel{min-width:0;margin:0}
+.r53-home .glass-metric header{border:0;margin:0;padding:0}
+.r53-home .glass-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.r53-home .glass-kpis a,.r53-home .glass-link{color:#513112}
+.r53-home .glass-link span,.r53-home .glass-bar,.r53-home .glass-panel p{font-size:14px}
+.r53-home .glass-bottom,.r53-home #home>.glass-panel{margin-bottom:16px}
+.r53-home .glass-action{color:#613813}
+.r53-home .glass-search input{padding:0;margin:0}
+.r53-home table{width:100%;border-collapse:collapse;text-align:start;font-size:14px}
+.r53-home :is(th,td){text-align:right;padding:9px 4px;border-bottom:1px solid #98733947}
+.r53-home td small{display:block}
+.r53-home :focus-visible{outline:3px solid #805124;outline-offset:2px}
+.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;gap:4px;margin:22px 0}
+.month span{padding:9px 0;background:#fffbef;border-radius:9px}
+.month small{display:block}.month [aria-current]{background:#805124;color:white}.month [aria-current] small{color:white}
+@media(max-width:1100px){.r53-home .glass-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.r53-home .glass-main-grid,.r53-home .glass-bottom{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:850px){
+.r53-home .shell:has(>.r53-nav){display:block;padding:10px}
+.r53-home .r53-nav.dock{position:static;display:grid;grid-template-columns:1fr auto;align-items:center;height:auto;max-height:none;padding:8px 12px;margin-bottom:12px;border-radius:20px}
+.r53-home .r53-brand{padding:0;gap:6px}.r53-brand img{width:40px;height:45px;padding:2px}.r53-brand b{font-size:18px}.r53-brand small{display:none}
+.r53-home .r53-links{grid-column:1/-1;grid-row:2;display:flex;overflow:auto;margin:6px 0 0;white-space:nowrap}
+.r53-home .r53-links a{flex:none;font-size:14px;min-height:44px}
+.r53-home .glass-user,.glass-search span{display:none}
+.r53-home .glass-search{width:100%}.r53-home .glass-top{margin-bottom:12px}
+.r53-home .glass-panel{padding:12px}.r53-home .glass-list{gap:6px}
+.r53-home .glass-metric header{font-size:13px}.month{font-size:11px}
+.r53-home .glass-panel table{font-size:12px}.r53-home .view{padding:12px}
+}
+.r53-home .glass-search{width:min(100%,440px)}
+.r53-home .glass-search span{white-space:nowrap}
+.r53-home .avatar svg{width:24px;height:24px}
+.r53-home .glass-hero h2{font-size:23px;margin:10px 0}
+.r53-home .glass-hero .glass-action{margin:4px 0;min-height:44px}
+.r53-home .glass-hero a:first-of-type{background:#805124;color:white}
+.r53-home .glass-user b,.r53-home .glass-link,.r53-home .glass-metric header{font-size:15px}
+.r53-home .glass-title h1{letter-spacing:normal}
+.r53-home .glass-title p,.r53-home .glass-user small,.r53-home .glass-pill{font-size:13px}
+.r53-home .glass-search input{min-height:24px}
+.r53-home .glass-mode,.r53-home footer{font-size:13px}
+.r53-home .surface:has(#home:target)>header,.r53-home .surface:not(:has(.view:target))>header{display:none}
+.r53-home .r53-links{scrollbar-width:thin}
+.r53-home .dock{scrollbar-width:thin}
+.r53-home .results{max-height:260px;overflow:auto}
+@media(max-width:650px){
+.r53-home .glass-heading{gap:8px;margin-bottom:12px}
+.r53-home .glass-heading .glass-action{font-size:12px;padding:8px}
+.r53-home .glass-hero{display:block}
+.r53-home .glass-orb{float:left;position:absolute;left:12px;top:12px;width:63px}
+.r53-home .glass-orb strong{font-size:20px}
+.r53-home .glass-orb small{font-size:9px}
+.r53-home .glass-hero h2,.r53-home .glass-hero .glass-pill{max-width:calc(100% - 70px)}
+.r53-home .glass-hero .glass-action{font-size:13px;padding:8px}
+.r53-home .r53-nav.dock button{min-height:44px}
+.r53-home .glass-bar{font-size:13px}
+.r53-home .glass-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -1471,7 +1471,7 @@ class Staff:
             h.send_response(status)
             h.send_header('Cache-Control','no-store')
             h.send_header('Content-Type','text/html; charset=utf-8')
-            h.send_header('Content-Security-Policy',f"default-src 'none'; script-src 'nonce-{nonce}'; font-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            h.send_header('Content-Security-Policy',f"default-src 'none'; script-src 'nonce-{nonce}'; img-src data:; font-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
             h.send_header('Strict-Transport-Security','max-age=86400')
             h.send_header('X-Content-Type-Options','nosniff')
             h.send_header('Referrer-Policy','same-origin')
@@ -1746,7 +1746,7 @@ article a,summary{color:#774b0d;font-weight:bold}
                 if u=='byc13':sections.append(('gate','البوابة',gate_view(db,u,hidden)))
                 if u in ('byc9','byc11'):sections.append(('stock','المخزون',stock_view(db,u,hidden)))
             pages=''.join(f'<div class=view id={k}>{content}</div>' for k,label,content in sections)
-            shortcuts=''.join(f'<a href="#{k}">{label}</a>' for k,label,_ in sections)
+            counts=assignment_view._inbox(db,self.roles,u) if u in self.roles else (0,0)
         today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
         complete=sum(t[3] for t in tasks)
         late=sum(1 for _,_,due,done in tasks if not done and due and due<today)
@@ -1765,22 +1765,15 @@ article a,summary{color:#774b0d;font-weight:bold}
         options=''.join(f'<option value="{html.escape(t)}"></option>' for t in TEMPLATES)
         menu=[('home','الرئيسية'),('work','المعاملات'),('tasks','المهام'),('forms','النماذج'),('files','ملفاتي'),('reports','التقارير'),('account','حسابي')]
         menu[1:1]=[(k,label) for k,label,_ in sections]
-        nav=''.join(f'<a href="#{k}">{v}</a>' for k,v in menu)
-        hub_link='<a href="/staff/services">نظام معلومات الطلبة</a>' if u in self.roles and u in hub.SCOPES else '<a href="/student-services">عرض خدمات الطلبة</a>'
+        import staff_glass
+        menu.insert(menu.index(('tasks','المهام'))+1,('calendar','التقويم'))
+        external=[]
         if u in self.roles:
-            hub_link+='<a href="/staff/trace">سجل يومي</a>'
-            if u in operations.STOCK_USERS:hub_link+='<a href="/staff/trace?view=stock">تتبّع الأصناف</a>'
-        nav+=hub_link
-        shortcuts=hub_link+shortcuts
-        active=''.join(f'.shell:has(#{k}:target) a[href="#{k}"]' + '{background:#f3dba5;color:#372611}' for k,v in menu)
-        return reply(f'''<style>{active}</style><div class=shell><aside><strong>مدار 360</strong><small>كلية بلقيس اليمن</small>
-        <nav>{nav}</nav>{logout}</aside><div class=surface>
-        <header><b>{html.escape(role)} · <bdi>{u}</bdi></b><small>بيئة مراجعة · استخدم بيانات اختبار فقط</small></header>
-        <div class=view id=home><h1>الرئيسية</h1><small>ملخص التكليف الحالي · {today}</small>
-        <div class=metrics><a href="#tasks">مهام مفتوحة<b>{len(tasks)-complete}</b></a><a href="#tasks">متأخرة<b>{late}</b></a><a href="#work">معاملاتي<b>{len(records)}</b></a><a href="#files">ملفاتي<b>{len(docs)}</b></a></div>
-        {highlights}<h2>آخر المعاملات</h2>{''.join(f'<article>{html.escape(t)} · {STAGES[state]}</article>' for t,n,k,state in records[:4]) or '<p>لا توجد معاملات محفوظة لهذا التكليف.</p>'}
-        <div class=links>{shortcuts}<a href="#work">معاملة جديدة</a><a href="#forms">إنشاء مستند</a><a href="#tasks">متابعة المهام</a></div>
-        <a href="/preview" target="_blank" rel="noopener">استعراض الوحدات التسع ببيانات تجريبية ↗</a> · <a href="/campus" target="_blank" rel="noopener">بوابة الطالب والمحاضر ↗</a></div>
+            if u in hub.SCOPES:external.append(('/staff/services','نظام معلومات الطلبة','cap','الخدمات'))
+            external.append(('/staff/trace','سجل يومي','book','المتابعة'))
+            if u in operations.STOCK_USERS:external.append(('/staff/trace?view=stock','تتبّع الأصناف','archive','المتابعة'))
+        glass=staff_glass.render(u,role,menu,external,tasks,records,docs,counts,today,highlights,logout,nonce,STAGES)
+        return reply(glass+f'''
         {pages}<div class=view id=work>{panel}</div>
         <div class=view id=tasks><h2>مهامي الشخصية</h2>
         <p>مفتوحة {len(tasks)-complete} · منها متأخرة {late} · مكتملة {complete}</p>
@@ -1799,7 +1792,7 @@ article a,summary{color:#774b0d;font-weight:bold}
         <div class=view id=reports><h2>تقرير التكليف</h2><p>المهام المكتملة {complete} من {len(tasks)} · المتأخرة {late}</p>
         <h3>سجل المعاملات</h3>{summary or 'لا توجد معاملات.'}</div>
         <div class=view id=account><h2>إعدادات الحساب</h2><details><summary>تغيير كلمة المرور</summary>{form}</details>{logout}</div>
-        </div></div>''')
+        </div></div></div>''')
 
 def start():
     os.chdir(Path(__file__).resolve().parent)
