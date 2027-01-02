@@ -136,3 +136,27 @@ class UnifiedLogin(unittest.TestCase):
         fail = self.req(signin.SETUP, cookie, form, 503)
         self.assertFalse(fail.cookie)
         self.assertFalse(self.app.campus_tokens)
+
+    def test_employee_retry_then_direct_entry(self):
+        with closing(sqlite3.connect(self.state.path)) as db, db:
+            db.execute("update staff_login set temporary=1 where uid='byc34'")
+        login = self.login('byc34')
+        first = self.req('/staff', login.cookie)
+        csrf = re.search('name=csrf value="([^"]+)"', first.text)[1]
+        nonce = re.search('<script nonce="([^"]+)"', first.text)[1]
+        self.assertIn("'nonce-"+nonce+"'", first.headers['Content-Security-Policy'])
+        new = secrets.token_hex(7)
+        for value, confirm, message in [('short','short','قصيرة'), (new,'other','غير مطابق'),
+                                         (self.passwd,self.passwd,'أعدت استخدام'), ('x'*129,'x'*129,'طويلة')]:
+            fail = self.req('/staff', login.cookie, dict(csrf=csrf,new=value,confirm=confirm),400)
+            self.assertIn(message, fail.text)
+            self.assertIn('name=confirm', fail.text)
+            self.assertNotIn(value, fail.text)
+            self.assertFalse(fail.cookie)
+        ok = self.req('/staff',login.cookie,dict(csrf=csrf,new=new,confirm=new),303)
+        self.assertEqual(ok.location,'/staff')
+        self.assertNotEqual(ok.cookie,login.cookie)
+        self.assertIn('id=home',self.req(ok.location,ok.cookie).text)
+        self.assertEqual(self.req('/staff',login.cookie,expected=303).location,'/login')
+        self.login('byc34',expected=401)
+        self.login('byc34',password=new)

@@ -1466,11 +1466,12 @@ class Staff:
         if h.path=='/campus' or h.path.startswith(('/campus/','/campus?')):return campus_handle(self,h,body)
         issued=None
         dest=''
+        nonce=secrets.token_urlsafe(24)
         def reply(msg='',status=200,token=None):
             h.send_response(status)
             h.send_header('Cache-Control','no-store')
             h.send_header('Content-Type','text/html; charset=utf-8')
-            h.send_header('Content-Security-Policy',"default-src 'none'; font-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            h.send_header('Content-Security-Policy',f"default-src 'none'; script-src 'nonce-{nonce}'; font-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
             h.send_header('Strict-Transport-Security','max-age=86400')
             h.send_header('X-Content-Type-Options','nosniff')
             h.send_header('Referrer-Policy','same-origin')
@@ -1594,6 +1595,39 @@ article a,summary{color:#774b0d;font-weight:bold}
                 h.end_headers()
                 h.wfile.write(('\n\n'.join(row)).encode('utf-8-sig'))
                 return True
+            hidden=f'<input type=hidden name=csrf value="{csrf}">'
+            logout=f'<form method=post>{hidden}<button name=logout value=1>تسجيل الخروج</button></form>'
+            current='' if temp else '<label>كلمة المرور الحالية<input type=password name=current autocomplete=current-password required></label>'
+            form=f'''<form method=post action="/staff" id="change-password">{hidden}{current}
+            <input type=hidden autocomplete=username name=username value="{u}">
+            <label>كلمة مرور جديدة (14–128 حرفًا)<input name=new type=password dir=ltr autocomplete=new-password minlength=14 maxlength=128 required></label>
+            <label>تأكيد كلمة المرور<input name=confirm type=password dir=ltr autocomplete=new-password maxlength=128 required></label>
+            <label hidden id="reveal"><input type=checkbox style="width:auto;min-height:0"> إظهار كلمتي المرور</label>
+            <div role="status" style="color:#782b19"></div>
+            <button type=submit>حفظ والدخول إلى النظام</button></form>
+            <script nonce="{nonce}">''' + '''
+            (() => {
+              const f=document.getElementById('change-password'), a=f.elements.new,b=f.elements.confirm;
+              const show=f.querySelector('#reveal'), info=f.querySelector('[role=status]');
+              show.hidden=false;
+              show.onchange=e=>{a.type=b.type=e.target.checked?'text':'password'};
+              function check(){
+                const n=Array.from(a.value).length;
+                const length=n<14?'أضف '+(14-n)+' حرفًا للوصول إلى الحد الأدنى.':n>128?'الحد الأقصى 128 حرفًا.':'';
+                const mismatch=b.value!==a.value?'تأكيد كلمة المرور غير مطابق.':'';
+                a.setCustomValidity(length);
+                b.setCustomValidity(mismatch);
+                info.textContent=length || (b.value?mismatch || 'كلمتا المرور متطابقتان.':'أعد كتابة كلمة المرور للتأكيد.');
+              }
+              f.addEventListener('input',check);
+              f.addEventListener('change',check);
+              f.addEventListener('submit',e=>{check();if(!f.reportValidity())e.preventDefault()});
+            })();
+            </script>'''
+            def password_page(error=''):
+                alert=f'<p role="alert" style="color:#782b19;background:#fff0e7;padding:12px">{error}</p>' if error else ''
+                hint='اختر كلمة مرور مختلفة عن المؤقتة. بعد الحفظ ستفتح الرئيسية مباشرة.' if temp else 'أدخل كلمة المرور الحالية ثم اختر كلمة مختلفة.'
+                return reply(f'<b>{u}</b><p>{hint}</p>{alert}{form}{logout}',400 if error else 200)
             if body is not None:
                 if f.get('csrf')!=[csrf]:return reply('تغيّرت الجلسة. <a href="/staff">تحديث الصفحة</a>',403)
                 if 'logout' in f:
@@ -1675,10 +1709,13 @@ article a,summary{color:#774b0d;font-weight:bold}
                             <a href="/staff#campus">العودة للحسابات</a>''')
                     return reply('',303,key)
                 if not temp and not hmac.compare_digest(proof,verifier(f.get('current',[''])[0],proof[:16])):
-                    return reply('تحقق من كلمة المرور الحالية. <a href="/staff">عودة</a>',400)
+                    return password_page('كلمة المرور الحالية غير صحيحة. أعد إدخالها.')
                 pw=f.get('new',[''])[0]
-                if not 14<=len(pw)<=128 or f.get('confirm')!=[pw] or verifier(pw,proof[:16])==proof:
-                    return reply('اختر كلمة جديدة متطابقة من 14 إلى 128 حرفًا. <a href="/staff">عودة</a>',400)
+                if len(pw)<14:return password_page('كلمة المرور قصيرة. أدخل 14 حرفًا على الأقل.')
+                if len(pw)>128:return password_page('كلمة المرور طويلة. أدخل 128 حرفًا كحد أقصى.')
+                if f.get('confirm')!=[pw]:return password_page('تأكيد كلمة المرور غير مطابق. أعد إدخال الكلمتين بالتطابق التام.')
+                if hmac.compare_digest(verifier(pw,proof[:16]),proof):
+                    return password_page('أعدت استخدام كلمة المرور المؤقتة. اختر كلمة جديدة مختلفة عنها.' if temp else 'اختر كلمة مختلفة عن كلمة المرور الحالية.')
                 with db:db.execute('update staff_login set proof=?,temporary=0 where uid=?',(verifier(pw,secrets.token_bytes(16)),u))
                 self.tokens.pop(key,None)
                 try:self.state.save()
@@ -1689,15 +1726,7 @@ article a,summary{color:#774b0d;font-weight:bold}
                 self.tokens[fresh]=(u,now+900,secrets.token_hex(24))
                 return reply('',303,fresh)
             tasks=[] if temp else db.execute("select ticket,title,due,done from staff_tasks where uid=? order by done,due='',due,rowid desc",(u,)).fetchall()
-        hidden=f'<input type=hidden name=csrf value="{csrf}">'
-        logout=f'<form method=post>{hidden}<button name=logout value=1>تسجيل الخروج</button></form>'
-        current='' if temp else '<label>كلمة المرور الحالية<input type=password name=current autocomplete=current-password required></label>'
-        form=f'''<form method=post>{hidden}{current}
-        <label>كلمة مرور جديدة (14–128 حرفًا)<input name=new type=password autocomplete=new-password minlength=14 maxlength=128 required></label>
-        <label>تأكيد كلمة المرور<input name=confirm type=password autocomplete=new-password required></label>
-        <button>حفظ ومتابعة</button></form>'''
-        if temp:
-            return reply(f'<b>{u}</b><p>غيّر كلمة المرور المؤقتة مرة واحدة للمتابعة.</p>{form}{logout}')
+        if temp:return password_page()
         with closing(sqlite3.connect(self.path)) as db:
             panel=workspace(db,self.roles,u,hidden)
             sections=[]
